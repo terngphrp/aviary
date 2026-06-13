@@ -13,8 +13,17 @@ use crate::config::AgentConfig;
 pub fn build_command(agent: &AgentConfig, cwd: &Path) -> CommandBuilder {
     let mut cmd = match agent.harness.as_str() {
         "claude" => {
-            // claude takes the prompt as a positional arg + auto-accept edits.
+            // Workers run with acceptEdits (file edits auto-accepted) PLUS an
+            // allowlist for the routine dev loop (cargo/git/aviary) so they don't
+            // stall on every Bash prompt. Anything OUTSIDE that loop still prompts,
+            // which the stall/triage path surfaces back to the orchestrator — i.e.
+            // only the genuinely-important decisions escalate to a human.
+            //
+            // `--allowedTools` is variadic, so it must come BEFORE another flag,
+            // otherwise it would swallow the positional task prompt.
             let mut c = CommandBuilder::new("claude");
+            c.arg("--allowedTools");
+            c.arg("Bash(cargo *),Bash(git *),Bash(aviary *)");
             c.arg("--permission-mode");
             c.arg("acceptEdits");
             if let Some(task) = &agent.task {
