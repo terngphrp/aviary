@@ -19,8 +19,10 @@ pub fn build_command(agent: &AgentConfig, cwd: &Path) -> CommandBuilder {
             // which the stall/triage path surfaces back to the orchestrator — i.e.
             // only the genuinely-important decisions escalate to a human.
             //
-            // `--allowedTools` is variadic, so it must come BEFORE another flag,
-            // otherwise it would swallow the positional task prompt.
+            // `--allowedTools` is variadic: it greedily consumes following args
+            // until the next `--flag`. Putting `--permission-mode` immediately
+            // after it stops that consumption, so the trailing positional task
+            // prompt isn't swallowed into the tool list.
             let mut c = CommandBuilder::new("claude");
             c.arg("--allowedTools");
             c.arg("Bash(cargo *),Bash(git *),Bash(aviary *)");

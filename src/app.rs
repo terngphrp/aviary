@@ -97,10 +97,19 @@ pub struct App {
     default_repo: String,
     /// PTY size new live agents start at (resized when shown).
     spawn_size: (u16, u16),
+    /// Config file the layout came from; where `save_layout` writes back. `None`
+    /// for in-memory fleets (`aviary plan`) → save falls back to `base/aviary.toml`.
+    config_path: Option<PathBuf>,
 }
 
 impl App {
-    pub fn launch(cfg: &Config, base: &Path, spawn_cols: u16, spawn_rows: u16) -> crate::Result<App> {
+    pub fn launch(
+        cfg: &Config,
+        base: &Path,
+        spawn_cols: u16,
+        spawn_rows: u16,
+        config_path: Option<PathBuf>,
+    ) -> crate::Result<App> {
         let default_repo = cfg
             .fleets
             .iter()
@@ -123,6 +132,7 @@ impl App {
             changelog: None,
             status: None,
             bus: VecDeque::new(),
+            config_path,
             base: base.to_path_buf(),
             default_repo,
             spawn_size: (spawn_cols, spawn_rows),
@@ -444,7 +454,10 @@ impl App {
     /// transient status either way so the operator gets feedback. Explicit, never
     /// automatic, so it can't clobber a hand-written config behind your back.
     pub fn save_layout(&mut self) {
-        let path = self.base.join("aviary.toml");
+        let path = self
+            .config_path
+            .clone()
+            .unwrap_or_else(|| self.base.join("aviary.toml"));
         self.status = Some(match self.to_config().save(&path) {
             Ok(()) => format!("saved layout → {}", path.display()),
             Err(e) => format!("save failed: {e}"),

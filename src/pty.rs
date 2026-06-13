@@ -202,10 +202,6 @@ impl PtySession {
         f(parser.screen())
     }
 
-    pub fn kill(&mut self) {
-        self.terminate_tree();
-    }
-
     /// Non-blocking kill for the live path (e.g. `ctl kill` applied on the TUI
     /// event-loop thread): SIGTERM the group now, then escalate to SIGKILL after
     /// the grace period on a detached thread so the UI never freezes. The child

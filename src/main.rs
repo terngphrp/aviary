@@ -108,7 +108,7 @@ fn run() -> aviary::Result<()> {
     }
 
     let mut terminal = ratatui::init();
-    let result = run_tui(&mut terminal, &cfg, false);
+    let result = run_tui(&mut terminal, &cfg, false, Some(cfg_path));
     ratatui::restore();
     result
 }
@@ -143,6 +143,7 @@ fn run_tui(
     terminal: &mut ratatui::DefaultTerminal,
     cfg: &Config,
     grid_all: bool,
+    config_path: Option<PathBuf>,
 ) -> aviary::Result<()> {
     let base = std::env::current_dir()?;
     let size = terminal.size()?;
@@ -150,7 +151,7 @@ fn run_tui(
     let (body, _, _) = ui::chrome(area, false);
     let (spawn_cols, spawn_rows) = ui::inner(body);
 
-    let mut app = App::launch(cfg, &base, spawn_cols, spawn_rows)?;
+    let mut app = App::launch(cfg, &base, spawn_cols, spawn_rows, config_path)?;
     if grid_all {
         // `aviary plan` opens straight into a tile-per-task grid.
         app.select_all();
@@ -387,7 +388,8 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
 
     preflight(&cfg)?;
     let mut terminal = ratatui::init();
-    let result = run_tui(&mut terminal, &cfg, true);
+    // `plan` fleets are in-memory; save_layout falls back to <cwd>/aviary.toml.
+    let result = run_tui(&mut terminal, &cfg, true, None);
     ratatui::restore();
     result
 }
@@ -504,7 +506,7 @@ fn parse_flags(args: &[String]) -> std::collections::HashMap<String, String> {
 /// Headless integration check: spawn the whole fleet, capture, report, kill.
 fn run_dry(cfg: &Config, secs: u64) -> aviary::Result<()> {
     let base = std::env::current_dir()?;
-    let app = App::launch(cfg, &base, 80, 24)?;
+    let app = App::launch(cfg, &base, 80, 24, None)?;
     eprintln!(
         "dry-run: launched {} agent(s) across {} fleet(s), waiting {secs}s…",
         app.agents.len(),

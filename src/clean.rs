@@ -33,6 +33,13 @@ use sysinfo::System;
 
 use crate::registry;
 
+/// Grace between SIGTERM and SIGKILL when reaping orphans. Longer than a trivial
+/// pause so an agent caught mid-write (commit, checkpoint) can wind down, but
+/// shorter than the interactive `pty::SHUTDOWN_GRACE` (4s) since these agents are
+/// already abandoned — nobody is watching them finish.
+const ORPHAN_GRACE: Duration = Duration::from_secs(3);
+const ORPHAN_POLL: Duration = Duration::from_millis(100);
+
 /// One entry from `git worktree list --porcelain`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worktree {
@@ -265,9 +272,9 @@ fn kill_targets_now(targets: &[registry::Entry]) {
     if targets.is_empty() {
         return;
     }
-    let deadline = Instant::now() + Duration::from_millis(500);
+    let deadline = Instant::now() + ORPHAN_GRACE;
     while Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(ORPHAN_POLL);
     }
     for t in targets {
         if t.pid > 1 && group_alive(t.pid) {
@@ -380,7 +387,23 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         return Ok(());
     }
 
-    // Step 1 (apply): remove each stale worktree + its branch, then prune.
+    // Step 1 (apply): kill registry-confirmed agents FIRST (opt-in). Killing
+    // before removing worktrees both (a) shrinks the snapshot→kill gap to near
+    // zero so a recycled pid can't slip in, and (b) frees the worktree so its
+    // removal is clean (no process still holding the dir).
+    if !targets.is_empty() {
+        if kill {
+            println!("killing agents:");
+            kill_targets_now(&targets);
+        } else {
+            println!(
+                "{} agent(s) left running (pass --kill-orphans to terminate).",
+                targets.len()
+            );
+        }
+    }
+
+    // Step 2 (apply): remove each stale worktree + its branch, then prune.
     // Track only the worktrees we ACTUALLY removed — a failed removal must not
     // drop its registry entry, or the orphan would become unkillable next run.
     let mut removed_paths: Vec<PathBuf> = Vec::new();
@@ -406,19 +429,6 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         println!("pruned worktree metadata");
     }
 
-    // Step 2 (apply): kill only registry-confirmed agents, opt-in, then drop the
-    // reaped worktrees from the registry so it never points at gone worktrees.
-    if !targets.is_empty() {
-        if kill {
-            println!("killing agents:");
-            kill_targets_now(&targets);
-        } else {
-            println!(
-                "{} agent(s) left running (pass --kill-orphans to terminate).",
-                targets.len()
-            );
-        }
-    }
     registry::forget_worktrees(&root, &removed_paths);
 
     Ok(())

@@ -63,11 +63,12 @@
 - [x] `kill_targets_now` SIGKILL probe ทั้ง group (killpg signal None) ไม่ใช่แค่ leader (กันหลานรอด)
 - [x] **HIGH** live `ctl kill` ไม่ block TUI แล้ว — `kill_nonblocking` SIGTERM ทันที + detached thread SIGKILL หลัง grace (`pty.rs`/`app.rs`); Drop ยังเป็น blocking backstop ตอน exit (verified: alpha หายทันที, escalation ฆ่าจริง)
 - [x] **HIGH** `render_buslog` อ่านจาก in-memory ring (`App.bus`, push ใน `apply`) ไม่แตะ filesystem บน render path แล้ว — ตัด `current_dir()` ออก (verified: panel โชว์ note/send/state/kill)
-- [ ] **MED** `save_layout` เขียน `CWD/aviary.toml` เสมอ ไม่ใช่ path ที่โหลดมา (ถ้าโหลดจาก `~/.config`) → เก็บ resolved config path ใน App
-- [ ] **MED** clean grace 500ms vs pty 4s ไม่ตรงกัน → config/comment
-- [ ] **MED** `terminate_tree` ถูกเรียกซ้ำตอน kill()+Drop → เพิ่ม `terminated: bool` short-circuit (`pty.rs`)
-- [ ] **MED** PID-reuse window ระหว่าง snapshot กับ kill → re-check cwd ตอน kill
-- [ ] **LOW** harness `--allowedTools` comment ไม่แม่น; shutdown poll overshoot 1 interval; `System::new_all()` cost
+- [x] **MED** `save_layout` เขียน path ที่โหลดมา (App เก็บ `config_path`; plan → fallback `base/aviary.toml`)
+- [x] **MED** clean kill grace = `ORPHAN_GRACE` 3s (มี comment เทียบ pty 4s) แทน magic 500ms
+- [x] **MED** `terminate_tree` double-call หายเอง — ลบ `PtySession::kill()` ที่ไม่มีใครเรียก, Drop เป็น caller เดียว
+- [x] **MED** PID-reuse window ปิดเกือบ 0 — reorder kill ก่อน remove worktree (snapshot→kill gap เล็กลง + removal สะอาดขึ้น)
+- [x] **LOW** harness `--allowedTools` comment แม่นขึ้น
+- ข้ามโดยตั้งใจ (ไม่ใช่บั๊ก): shutdown poll overshoot 1 interval (มี post-loop check แล้ว), `System::new_all()` cost (one-shot CLI ยอมรับได้)
 
 ## v0.4 — Accurate state (ถ้า heuristic ไม่พอ)
 - [ ] control channel จริง: `claude --output-format stream-json` parse event → state แม่น (แทน heuristic stall)
