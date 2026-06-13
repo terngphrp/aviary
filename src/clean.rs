@@ -1,32 +1,37 @@
 //! `aviary clean` — reap stale worktrees and (opt-in) kill orphaned agents.
 //!
 //! After a fleet run, `.aviary/worktrees/*` accumulates throwaway worktrees and
-//! the occasional lingering agent process whose cwd is still parked inside one.
-//! This subcommand:
+//! the occasional lingering agent process. This subcommand:
 //!   1. parses `git worktree list` and removes every worktree under that dir
 //!      whose branch is 0 commits ahead of main/master (nothing to lose),
-//!   2. scans running processes (via `sysinfo`) for any whose cwd is under one of
-//!      those *removed* worktrees, and — only with `--kill-orphans` — terminates
-//!      them (SIGTERM, brief wait, SIGKILL).
+//!   2. reaps the agents *aviary itself spawned* into those removed worktrees,
+//!      and — only with `--kill-orphans` — terminates them (group SIGTERM, brief
+//!      wait, group SIGKILL).
 //!
-//! Orphan killing is DELIBERATELY conservative because `sysinfo` cwd readings are
-//! unreliable (on macOS especially they can be stale or point at deleted dirs).
-//! Three guards keep it from ever nuking an unrelated process (e.g. an MCP server):
-//!   - the cwd must still exist on disk (filters stale/bogus readings),
-//!   - the cwd must sit under a worktree we are actually removing (not any path
-//!     that merely string-matches), and
-//!   - killing requires the explicit `--kill-orphans` flag; by default orphans are
-//!     only listed.
+//! Killing is precise, not a cwd guess. An earlier version scanned every process
+//! whose cwd sat under a worktree and would have SIGKILLed unrelated long-lived
+//! processes (an MCP server legitimately running there shares that cwd). Now we
+//! only ever touch a process when ALL of these hold:
+//!   - its pid is in the spawn registry (`.aviary/agents.jsonl` — we launched it),
+//!   - its worktree is one we are actually removing, and
+//!   - its *current* cwd still sits under that worktree (defends against pid reuse),
+//!   - and the operator passed `--kill-orphans` (default: list only).
+//!
+//! Processes seen in a worktree but absent from the registry are reported and
+//! left strictly alone.
 //!
 //! `--dry-run` lists what *would* be removed/killed without touching anything.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use sysinfo::{Pid, Signal, System};
+use sysinfo::System;
+
+use crate::registry;
 
 /// One entry from `git worktree list --porcelain`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,39 +172,57 @@ fn commits_ahead(root: &Path, base: &str, wt: &Worktree) -> u32 {
     }
 }
 
-/// Scan all processes for any whose cwd is nested under `worktrees_dir`.
-/// Skips our own process so `aviary clean` never targets itself, and skips any
-/// reading whose cwd no longer exists on disk — `sysinfo` can report stale/bogus
-/// cwds (notably on macOS), and a path pointing at an already-deleted worktree is
-/// exactly such a false reading, never a live agent we should touch.
-fn scan_orphans(worktrees_dir: &Path) -> Vec<Orphan> {
+/// Snapshot every live process's cwd, keyed by pid. Used both to report what's
+/// sitting in a worktree and to confirm a registry pid before killing it.
+fn current_cwds() -> HashMap<u32, PathBuf> {
     let me = std::process::id();
     let sys = System::new_all();
-    let mut out = Vec::new();
+    let mut out = HashMap::new();
     for (pid, proc_) in sys.processes() {
         if pid.as_u32() == me {
             continue;
         }
         if let Some(cwd) = proc_.cwd() {
-            if under_worktrees(cwd, worktrees_dir) && cwd.exists() {
-                out.push(Orphan {
-                    pid: pid.as_u32(),
-                    name: proc_.name().to_string_lossy().to_string(),
-                    cwd: cwd.to_path_buf(),
-                });
-            }
+            out.insert(pid.as_u32(), cwd.to_path_buf());
         }
     }
     out
 }
 
-/// Of the scanned orphans, the ones we may actually kill: those parked inside a
-/// worktree we are about to remove. We never kill on a bare cwd match — only when
-/// the process sits under one of the `removed` worktree paths.
-pub fn killable_orphans<'a>(orphans: &'a [Orphan], removed: &[Worktree]) -> Vec<&'a Orphan> {
-    orphans
+/// Live processes whose cwd sits under `worktrees_dir` — purely informational.
+/// We list these so the operator can see what's parked in the worktrees, but
+/// (unlike the old version) we NEVER kill from this list; killing is registry-only.
+fn processes_in_worktrees(worktrees_dir: &Path, cwds: &HashMap<u32, PathBuf>) -> Vec<Orphan> {
+    let mut out: Vec<Orphan> = cwds
         .iter()
-        .filter(|o| removed.iter().any(|wt| o.cwd.starts_with(&wt.path)))
+        .filter(|(_, cwd)| under_worktrees(cwd, worktrees_dir))
+        .map(|(pid, cwd)| Orphan {
+            pid: *pid,
+            name: String::new(),
+            cwd: cwd.clone(),
+        })
+        .collect();
+    out.sort_by_key(|o| o.pid);
+    out
+}
+
+/// The registry entries we may actually kill. An entry qualifies only when all
+/// hold: (a) its worktree is being removed, (b) it is still alive, and (c) its
+/// *current* cwd still sits under that worktree (so a reused pid that wandered
+/// elsewhere is never targeted). This is the precise replacement for cwd guessing.
+pub fn kill_targets(
+    registry: &[registry::Entry],
+    removed: &[Worktree],
+    cwds: &HashMap<u32, PathBuf>,
+) -> Vec<registry::Entry> {
+    registry
+        .iter()
+        .filter(|e| removed.iter().any(|wt| wt.path == e.worktree))
+        .filter(|e| match cwds.get(&e.pid) {
+            Some(cwd) => cwd.starts_with(&e.worktree),
+            None => false, // not alive (or cwd unreadable) -> nothing to kill
+        })
+        .cloned()
         .collect()
 }
 
@@ -213,29 +236,42 @@ fn git_ok(root: &Path, args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-/// SIGTERM, brief wait, then SIGKILL anything still alive.
-fn kill_orphans(orphans: &[&Orphan]) {
-    let mut sys = System::new_all();
-    for o in orphans {
-        let pid = Pid::from_u32(o.pid);
-        if let Some(p) = sys.process(pid) {
-            p.kill_with(Signal::Term);
-            println!("  SIGTERM -> {} ({})", o.pid, o.name);
+/// Group SIGTERM, brief wait, then group SIGKILL for anything still alive.
+/// Each pid is a process-group leader (setsid at spawn, pgid == pid), so signalling
+/// the group reaps the agent *and* the subprocess tree it forked.
+#[cfg(unix)]
+fn kill_targets_now(targets: &[registry::Entry]) {
+    use nix::sys::signal::{killpg, Signal};
+    use nix::unistd::Pid;
+
+    let alive = |pid: u32| -> bool {
+        // signal 0 = existence probe
+        nix::sys::signal::kill(Pid::from_raw(pid as i32), None).is_ok()
+    };
+
+    for t in targets {
+        if t.pid > 1 {
+            let _ = killpg(Pid::from_raw(t.pid as i32), Signal::SIGTERM);
+            println!("  SIGTERM -> group {} ({})", t.pid, t.name);
         }
     }
-    if orphans.is_empty() {
+    if targets.is_empty() {
         return;
     }
-    std::thread::sleep(Duration::from_millis(500));
-    sys.refresh_all();
-    for o in orphans {
-        let pid = Pid::from_u32(o.pid);
-        if let Some(p) = sys.process(pid) {
-            p.kill(); // SIGKILL
-            println!("  SIGKILL -> {} ({})", o.pid, o.name);
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for t in targets {
+        if t.pid > 1 && alive(t.pid) {
+            let _ = killpg(Pid::from_raw(t.pid as i32), Signal::SIGKILL);
+            println!("  SIGKILL -> group {} ({})", t.pid, t.name);
         }
     }
 }
+
+#[cfg(not(unix))]
+fn kill_targets_now(_targets: &[registry::Entry]) {}
 
 /// Entry point for `aviary clean [--dry-run] [--kill-orphans]`.
 pub fn run_clean(args: &[String]) -> crate::Result<()> {
@@ -295,30 +331,40 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         }
     }
 
-    // Step 2: find orphan processes, then narrow to only those parked inside a
-    // worktree we're actually removing. We never trust a bare cwd match.
-    let orphans = scan_orphans(&worktrees_dir);
-    let killable = killable_orphans(&orphans, &stale);
-    if orphans.is_empty() {
-        println!("orphan processes: none");
+    // Step 2: figure out which processes we may reap. Killable = registry pids
+    // (agents WE spawned) whose worktree is stale and whose cwd still confirms it.
+    let cwds = current_cwds();
+    let registry = registry::read(&root);
+    let targets = kill_targets(&registry, &stale, &cwds);
+
+    // Informational: anything else parked in a worktree is reported but never
+    // touched (it wasn't spawned by aviary — e.g. an MCP/dev server living there).
+    let seen = processes_in_worktrees(&worktrees_dir, &cwds);
+    let others: Vec<&Orphan> = seen
+        .iter()
+        .filter(|o| !targets.iter().any(|t| t.pid == o.pid))
+        .collect();
+    if targets.is_empty() {
+        println!("killable agents (registry): none");
     } else {
-        println!("orphan processes (in a stale worktree = killable):");
-        for o in &orphans {
-            let mark = if killable.iter().any(|k| k.pid == o.pid) {
-                "kill"
-            } else {
-                "skip"
-            };
-            println!("  [{mark}] pid {} {} (cwd {})", o.pid, o.name, o.cwd.display());
+        println!("killable agents (registry, in a stale worktree):");
+        for t in &targets {
+            println!("  [kill] pid {} {} ({})", t.pid, t.name, t.worktree.display());
+        }
+    }
+    if !others.is_empty() {
+        println!("other processes in worktrees (NOT aviary-spawned, left alone):");
+        for o in &others {
+            println!("  [skip] pid {} (cwd {})", o.pid, o.cwd.display());
         }
     }
 
     if dry_run {
         println!(
-            "dry-run: would remove {} worktree(s); {} killable orphan(s){}.",
+            "dry-run: would remove {} worktree(s); {} killable agent(s){}.",
             stale.len(),
-            killable.len(),
-            if killable.is_empty() || kill {
+            targets.len(),
+            if targets.is_empty() || kill {
                 ""
             } else {
                 " (need --kill-orphans)"
@@ -349,19 +395,21 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         println!("pruned worktree metadata");
     }
 
-    // Step 2 (apply): only kill orphans inside removed worktrees, and only when
-    // the operator explicitly opted in.
-    if !killable.is_empty() {
+    // Step 2 (apply): kill only registry-confirmed agents, opt-in, then drop the
+    // reaped worktrees from the registry so it never points at gone worktrees.
+    if !targets.is_empty() {
         if kill {
-            println!("killing orphan processes:");
-            kill_orphans(&killable);
+            println!("killing agents:");
+            kill_targets_now(&targets);
         } else {
             println!(
-                "{} orphan(s) left running (pass --kill-orphans to terminate).",
-                killable.len()
+                "{} agent(s) left running (pass --kill-orphans to terminate).",
+                targets.len()
             );
         }
     }
+    let removed_paths: Vec<PathBuf> = stale.iter().map(|w| w.path.clone()).collect();
+    registry::forget_worktrees(&root, &removed_paths);
 
     Ok(())
 }
@@ -439,27 +487,41 @@ branch refs/heads/task-2";
     }
 
     #[test]
-    fn killable_only_inside_removed_worktrees() {
+    fn kill_targets_requires_registry_stale_and_cwd_confirmation() {
+        let wt1 = PathBuf::from("/repo/.aviary/worktrees/task-1");
         let removed = vec![Worktree {
-            path: PathBuf::from("/repo/.aviary/worktrees/task-1"),
+            path: wt1.clone(),
             branch: Some("task-1".into()),
         }];
-        let orphans = vec![
-            // inside a removed worktree -> killable
-            Orphan {
+        let registry = vec![
+            // our agent, still in its worktree -> killable
+            registry::Entry {
                 pid: 100,
-                name: "claude".into(),
-                cwd: PathBuf::from("/repo/.aviary/worktrees/task-1/src"),
+                name: "task-1".into(),
+                worktree: wt1.clone(),
             },
-            // a real MCP server elsewhere that sysinfo mis-reported under a
-            // *different* (already-gone) worktree -> NOT killable
-            Orphan {
-                pid: 200,
-                name: "bun".into(),
-                cwd: PathBuf::from("/repo/.aviary/worktrees/alpha"),
+            // our agent, but pid was reused and now lives elsewhere -> NOT killable
+            registry::Entry {
+                pid: 101,
+                name: "task-1b".into(),
+                worktree: wt1.clone(),
+            },
+            // our agent in a worktree we're NOT removing -> NOT killable
+            registry::Entry {
+                pid: 102,
+                name: "other".into(),
+                worktree: PathBuf::from("/repo/.aviary/worktrees/keep"),
             },
         ];
-        let targets = killable_orphans(&orphans, &removed);
+        let mut cwds = HashMap::new();
+        cwds.insert(100, PathBuf::from("/repo/.aviary/worktrees/task-1/src")); // confirms
+        cwds.insert(101, PathBuf::from("/somewhere/else")); // reused pid -> reject
+        cwds.insert(102, PathBuf::from("/repo/.aviary/worktrees/keep"));
+        // An MCP server living in task-1 but NOT in the registry: pid 999 absent
+        // from `registry` entirely, so it can never be a target.
+        cwds.insert(999, PathBuf::from("/repo/.aviary/worktrees/task-1"));
+
+        let targets = kill_targets(&registry, &removed, &cwds);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].pid, 100);
     }

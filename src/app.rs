@@ -138,6 +138,19 @@ impl App {
         let session =
             PtySession::spawn(cmd, c, r).map_err(|e| format!("agent '{}': {e}", a.name))?;
 
+        // Record the spawned pid so `aviary clean` can reap this exact process
+        // later (precise tree-kill), instead of guessing orphans from cwd.
+        if let Some(pid) = session.pid() {
+            crate::registry::record(
+                &self.base,
+                &crate::registry::Entry {
+                    pid,
+                    name: a.name.clone(),
+                    worktree: wt.clone(),
+                },
+            );
+        }
+
         let idx = self.agents.len();
         self.agents.push(AgentRuntime {
             name: a.name.clone(),

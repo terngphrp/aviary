@@ -11,6 +11,7 @@ pub mod harness;
 pub mod keys;
 pub mod planner;
 pub mod pty;
+pub mod registry;
 pub mod state;
 pub mod ui;
 pub mod worktree;
