@@ -12,6 +12,7 @@ use tui_term::widget::PseudoTerminal;
 
 use crate::{
     app::{App, View},
+    control::Command,
     state::AgentState,
 };
 
@@ -47,6 +48,17 @@ pub fn sidebar_split(body: Rect) -> (Rect, Rect) {
     (r[0], r[1])
 }
 
+/// Carve a compact bus event-log off the bottom of the sidebar list, but only
+/// when the column is tall enough that the list still has room to breathe.
+fn buslog_split(list: Rect) -> (Rect, Option<Rect>) {
+    const BUS_H: u16 = 7; // border + ~5 events
+    if list.height <= BUS_H + 4 {
+        return (list, None);
+    }
+    let r = Layout::vertical([Constraint::Min(4), Constraint::Length(BUS_H)]).split(list);
+    (r[0], Some(r[1]))
+}
+
 /// Tile `area` into `n` panes: 1=full, 2=L/R, 3=row, 4=2x2, then sqrt grid.
 pub fn grid_rects(area: Rect, n: usize) -> Vec<Rect> {
     if n <= 1 {
@@ -73,7 +85,11 @@ pub fn render(f: &mut Frame, app: &App) {
     match app.view {
         View::Sidebar => {
             let (list, preview) = sidebar_split(body);
+            let (list, buslog) = buslog_split(list);
             render_sidebar(f, app, list);
+            if let Some(buslog) = buslog {
+                render_buslog(f, buslog);
+            }
             render_preview(f, app, preview);
         }
         View::Grid => render_grid(f, app, body),
@@ -193,6 +209,80 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
     let mut state = ListState::default();
     state.select(Some(focused_row));
     f.render_stateful_widget(list, area, &mut state);
+}
+
+/// A calm, glanceable tail of recent bus traffic (spawn/send/cast/note/state/kill).
+fn render_buslog(f: &mut Frame, area: Rect) {
+    let block = Block::default().borders(Borders::ALL).title(Span::styled(
+        " bus ",
+        Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+    ));
+    // The cockpit runs from the project root (base), same as `ControlTail`.
+    let base = std::env::current_dir().unwrap_or_default();
+    let rows = (area.height.saturating_sub(2) as usize).max(1);
+    let width = area.width.saturating_sub(2) as usize;
+    let events = crate::control::read_recent(&base, rows);
+
+    if events.is_empty() {
+        f.render_widget(
+            Paragraph::new("no bus traffic yet")
+                .block(block)
+                .style(Style::default().fg(Color::DarkGray)),
+            area,
+        );
+        return;
+    }
+
+    let items: Vec<ListItem> = events.iter().map(|c| buslog_item(c, width)).collect();
+    f.render_widget(List::new(items).block(block), area);
+}
+
+/// One bus line: a color-tagged verb chip + a truncated detail (newest at bottom).
+fn buslog_item(cmd: &Command, width: usize) -> ListItem<'static> {
+    let (verb, color, detail): (&str, Color, String) = match cmd {
+        Command::Spawn { name, .. } => ("spawn", Color::Green, name.clone()),
+        Command::Send { to, text } => ("send", Color::Cyan, format!("{to}: {text}")),
+        Command::Broadcast { to, all, text } => {
+            let tgt = if *all { "all".to_string() } else { to.join(",") };
+            ("cast", Color::Yellow, format!("{tgt}: {text}"))
+        }
+        Command::Note { name, description } => {
+            ("note", Color::Gray, format!("{name}: {description}"))
+        }
+        Command::State { name, state } => (
+            "state",
+            AgentState::from_label(state)
+                .map(|s| state_dot(s).1)
+                .unwrap_or(Color::Gray),
+            format!("{name} → {state}"),
+        ),
+        Command::Kill { name } => ("kill", Color::Red, name.clone()),
+    };
+
+    let chip = format!(" {verb} ");
+    let avail = width.saturating_sub(chip.len() + 1);
+    ListItem::new(Line::from(vec![
+        Span::styled(chip, Style::default().fg(Color::Black).bg(color)),
+        Span::styled(
+            format!(" {}", truncate(&detail, avail)),
+            Style::default().fg(Color::DarkGray),
+        ),
+    ]))
+}
+
+/// Flatten whitespace and clip to `max` chars so a multi-line command stays on
+/// one calm row.
+fn truncate(s: &str, max: usize) -> String {
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if max == 0 {
+        return String::new();
+    }
+    if flat.chars().count() <= max {
+        flat
+    } else {
+        let kept: String = flat.chars().take(max.saturating_sub(1)).collect();
+        format!("{kept}…")
+    }
 }
 
 fn pane_block(app: &App, idx: usize, active: bool, driving: bool) -> Block<'static> {

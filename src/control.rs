@@ -63,6 +63,31 @@ pub fn append(base: &Path, json_line: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// Read side of the bus: parse the last `n` commands in `control.jsonl`.
+///
+/// Used by the cockpit to render a glanceable bus event-log. The file is small
+/// (fleet traffic, not a firehose) so we read it whole and keep the tail.
+/// Unparseable / blank lines are skipped, mirroring `ControlTail::poll`.
+pub fn read_recent(base: &Path, n: usize) -> Vec<Command> {
+    let path = control_path(base);
+    let Ok(file) = File::open(&path) else {
+        return Vec::new();
+    };
+    let mut all = Vec::new();
+    for line in BufReader::new(file).lines() {
+        let Ok(line) = line else { break };
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if let Ok(cmd) = serde_json::from_str::<Command>(t) {
+            all.push(cmd);
+        }
+    }
+    let start = all.len().saturating_sub(n);
+    all.split_off(start)
+}
+
 /// Tails the control file, yielding newly-appended commands each poll.
 pub struct ControlTail {
     reader: BufReader<File>,
@@ -125,6 +150,28 @@ mod tests {
         for l in lines {
             serde_json::from_str::<Command>(l).unwrap_or_else(|e| panic!("{l}: {e}"));
         }
+    }
+
+    #[test]
+    fn read_recent_tails_last_n() {
+        let dir = std::env::temp_dir().join(format!("aviary-ctl-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for i in 0..5 {
+            append(&dir, &format!(r#"{{"cmd":"send","to":"a","text":"line {i}"}}"#)).unwrap();
+        }
+        // a blank and a garbage line are skipped, not counted
+        append(&dir, "").unwrap();
+        append(&dir, "not json").unwrap();
+
+        let recent = read_recent(&dir, 2);
+        assert_eq!(recent.len(), 2);
+        match &recent[1] {
+            Command::Send { text, .. } => assert_eq!(text, "line 4"),
+            _ => panic!("wrong variant"),
+        }
+
+        assert!(read_recent(&dir.join("missing"), 5).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
