@@ -7,6 +7,7 @@ pub mod config;
 pub mod grid;
 pub mod harness;
 pub mod keys;
+pub mod planner;
 pub mod pty;
 pub mod state;
 pub mod ui;

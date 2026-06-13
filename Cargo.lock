@@ -62,6 +62,7 @@ dependencies = [
  "portable-pty",
  "ratatui",
  "serde",
+ "serde_json",
  "toml",
  "tui-term",
  "vt100",

@@ -19,12 +19,14 @@ use std::{path::PathBuf, time::Duration};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
+use std::collections::HashSet;
+
 use aviary::{
     app::{App, View},
-    config::Config,
+    config::{AgentConfig, Config, FleetConfig},
     grid::Dir,
     keys::encode_key,
-    ui,
+    planner, ui,
 };
 
 struct Args {
@@ -88,6 +90,11 @@ fn resolve_config(given: &std::path::Path) -> aviary::Result<PathBuf> {
 }
 
 fn run() -> aviary::Result<()> {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("plan") {
+        return run_plan(&argv[1..]);
+    }
+
     let args = parse_args();
     let cfg_path = resolve_config(&args.config)?;
     let cfg = Config::load(&cfg_path)?;
@@ -98,7 +105,7 @@ fn run() -> aviary::Result<()> {
     }
 
     let mut terminal = ratatui::init();
-    let result = run_tui(&mut terminal, &cfg);
+    let result = run_tui(&mut terminal, &cfg, false);
     ratatui::restore();
     result
 }
@@ -129,7 +136,11 @@ fn preflight(cfg: &Config) -> aviary::Result<()> {
     Ok(())
 }
 
-fn run_tui(terminal: &mut ratatui::DefaultTerminal, cfg: &Config) -> aviary::Result<()> {
+fn run_tui(
+    terminal: &mut ratatui::DefaultTerminal,
+    cfg: &Config,
+    grid_all: bool,
+) -> aviary::Result<()> {
     let base = std::env::current_dir()?;
     let size = terminal.size()?;
     let area = Rect::new(0, 0, size.width, size.height);
@@ -137,6 +148,11 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal, cfg: &Config) -> aviary::Res
     let (spawn_cols, spawn_rows) = ui::inner(body);
 
     let mut app = App::launch(cfg, &base, spawn_cols, spawn_rows)?;
+    if grid_all {
+        // `aviary plan` opens straight into a tile-per-task grid.
+        app.select_all();
+        app.enter_grid();
+    }
 
     loop {
         app.poll_states();
@@ -268,6 +284,121 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         },
     }
     false
+}
+
+/// `aviary plan "<work>"` — claude decomposes the work into parallel sub-tasks,
+/// then we spawn one agent (pane) per task and open the cockpit.
+fn run_plan(rest: &[String]) -> aviary::Result<()> {
+    let mut work = String::new();
+    let mut repo = std::env::current_dir()?;
+    let mut harness = "claude".to_string();
+    let mut from: Option<PathBuf> = None;
+    let mut dry_plan = false;
+
+    let mut i = 0;
+    while i < rest.len() {
+        match rest[i].as_str() {
+            "--repo" => {
+                if let Some(p) = rest.get(i + 1) {
+                    repo = PathBuf::from(p);
+                    i += 1;
+                }
+            }
+            "--harness" => {
+                if let Some(h) = rest.get(i + 1) {
+                    harness = h.clone();
+                    i += 1;
+                }
+            }
+            "--from" => {
+                if let Some(f) = rest.get(i + 1) {
+                    from = Some(PathBuf::from(f));
+                    i += 1;
+                }
+            }
+            "--dry-plan" => dry_plan = true,
+            s if !s.starts_with("--") => {
+                if !work.is_empty() {
+                    work.push(' ');
+                }
+                work.push_str(s);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let tasks = if let Some(f) = &from {
+        let txt = std::fs::read_to_string(f).map_err(|e| format!("read {}: {e}", f.display()))?;
+        planner::parse_tasks(&txt)?
+    } else {
+        if work.trim().is_empty() {
+            return Err("usage: aviary plan \"<work>\" [--repo <path>] [--harness <h>] [--from <tasks.json>] [--dry-plan]".into());
+        }
+        eprintln!("🪶 planning with claude…");
+        planner::plan(&work, &repo)?
+    };
+
+    if dry_plan {
+        for t in &tasks {
+            eprintln!("• {} — {}\n    {}", t.name, t.description, t.task);
+        }
+        eprintln!("\n({} task(s))", tasks.len());
+        return Ok(());
+    }
+
+    // One agent per task, in its own worktree/pane.
+    let mut used = HashSet::new();
+    let agents: Vec<AgentConfig> = tasks
+        .iter()
+        .map(|t| AgentConfig {
+            name: unique_slug(&t.name, &mut used),
+            harness: harness.clone(),
+            description: Some(t.description.clone()),
+            task: Some(t.task.clone()),
+            repo: repo.display().to_string(),
+        })
+        .collect();
+    let fleet_desc = if work.trim().is_empty() {
+        "planned tasks".to_string()
+    } else {
+        work.clone()
+    };
+    let cfg = Config {
+        fleets: vec![FleetConfig {
+            name: "plan".to_string(),
+            description: Some(fleet_desc),
+            agents,
+        }],
+    };
+
+    preflight(&cfg)?;
+    let mut terminal = ratatui::init();
+    let result = run_tui(&mut terminal, &cfg, true);
+    ratatui::restore();
+    result
+}
+
+/// kebab-case, filesystem-safe, unique.
+fn unique_slug(raw: &str, used: &mut HashSet<String>) -> String {
+    let mut base: String = raw
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    while base.contains("--") {
+        base = base.replace("--", "-");
+    }
+    let base = base.trim_matches('-').to_string();
+    let base = if base.is_empty() { "task".to_string() } else { base };
+    let mut name = base.clone();
+    let mut n = 2;
+    while !used.insert(name.clone()) {
+        name = format!("{base}-{n}");
+        n += 1;
+    }
+    name
 }
 
 /// Headless integration check: spawn the whole fleet, capture, report, kill.

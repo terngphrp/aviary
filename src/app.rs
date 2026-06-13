@@ -196,6 +196,10 @@ impl App {
         self.selected.clear();
     }
 
+    pub fn select_all(&mut self) {
+        self.selected = self.display.iter().copied().collect();
+    }
+
     /// Agents shown in the grid: the selection (in display order) if any, else
     /// just the focused agent.
     pub fn grid_set(&self) -> Vec<usize> {
