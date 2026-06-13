@@ -240,6 +240,13 @@ impl App {
         set.get(self.grid_focus.min(set.len().saturating_sub(1))).copied()
     }
 
+    /// Spatial pane navigation within the grid (arrows/hjkl).
+    pub fn grid_move(&mut self, dir: crate::grid::Dir) {
+        let n = self.grid_set().len();
+        let cur = self.grid_focus.min(n.saturating_sub(1));
+        self.grid_focus = crate::grid::neighbor(n, cur, dir);
+    }
+
     pub fn grid_cycle(&mut self, forward: bool) {
         let n = self.grid_set().len();
         if n == 0 {

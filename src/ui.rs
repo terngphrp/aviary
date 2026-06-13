@@ -44,28 +44,12 @@ pub fn sidebar_split(body: Rect) -> (Rect, Rect) {
     (r[0], r[1])
 }
 
-fn grid_dims(n: usize) -> (usize, usize) {
-    match n {
-        0 | 1 => (1, 1),
-        2 => (1, 2),
-        3 => (1, 3),
-        4 => (2, 2),
-        5 | 6 => (2, 3),
-        7..=9 => (3, 3),
-        _ => {
-            let cols = (n as f64).sqrt().ceil() as usize;
-            let rows = n.div_ceil(cols);
-            (rows, cols)
-        }
-    }
-}
-
 /// Tile `area` into `n` panes: 1=full, 2=L/R, 3=row, 4=2x2, then sqrt grid.
 pub fn grid_rects(area: Rect, n: usize) -> Vec<Rect> {
     if n <= 1 {
         return vec![area];
     }
-    let (rows, cols) = grid_dims(n);
+    let (rows, cols) = crate::grid::dims(n);
     let row_rects = Layout::vertical(vec![Constraint::Fill(1); rows]).split(area);
     let mut out = Vec::with_capacity(n);
     'outer: for &row in row_rects.iter() {
@@ -285,7 +269,7 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
                 dim(" grid  "),
                 key("b"),
                 dim(" broadcast  "),
-                key("q"),
+                key("Ctrl+Q"),
                 dim(" quit"),
             ]),
             View::Grid if app.grid_drive => Line::from(vec![
@@ -302,8 +286,10 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
                 dim(" drive  "),
                 key("b"),
                 dim(" broadcast  "),
-                key("q/Esc"),
-                dim(" back"),
+                key("Esc"),
+                dim(" back  "),
+                key("Ctrl+Q"),
+                dim(" quit"),
             ]),
         }
     };

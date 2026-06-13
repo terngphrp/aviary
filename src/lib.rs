@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod config;
+pub mod grid;
 pub mod harness;
 pub mod keys;
 pub mod pty;

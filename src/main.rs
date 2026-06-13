@@ -22,6 +22,7 @@ use ratatui::layout::Rect;
 use aviary::{
     app::{App, View},
     config::Config,
+    grid::Dir,
     keys::encode_key,
     ui,
 };
@@ -209,7 +210,6 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             KeyCode::Enter => app.enter_grid(),
             KeyCode::Char('b') => app.broadcast = Some(String::new()),
             KeyCode::Esc => app.clear_selection(),
-            KeyCode::Char('q') => return true,
             _ => {}
         },
         View::Grid if app.grid_drive => match key.code {
@@ -223,14 +223,18 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             }
         },
         View::Grid => match key.code {
-            KeyCode::Left | KeyCode::Up | KeyCode::Char('h') | KeyCode::Char('k')
-            | KeyCode::BackTab => app.grid_cycle(false),
-            KeyCode::Right | KeyCode::Down | KeyCode::Char('l') | KeyCode::Char('j')
-            | KeyCode::Tab => app.grid_cycle(true),
+            // Spatial pane navigation.
+            KeyCode::Left | KeyCode::Char('h') => app.grid_move(Dir::Left),
+            KeyCode::Right | KeyCode::Char('l') => app.grid_move(Dir::Right),
+            KeyCode::Up | KeyCode::Char('k') => app.grid_move(Dir::Up),
+            KeyCode::Down | KeyCode::Char('j') => app.grid_move(Dir::Down),
+            // Linear cycle as a fallback.
+            KeyCode::Tab => app.grid_cycle(true),
+            KeyCode::BackTab => app.grid_cycle(false),
             KeyCode::Char(d @ '1'..='9') => app.grid_select(d as usize - '1' as usize),
             KeyCode::Enter | KeyCode::Char('i') => app.grid_drive = true,
             KeyCode::Char('b') => app.broadcast = Some(String::new()),
-            KeyCode::Char('q') | KeyCode::Esc => app.view = View::Sidebar,
+            KeyCode::Esc => app.view = View::Sidebar,
             _ => {}
         },
     }
