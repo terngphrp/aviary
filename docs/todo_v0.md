@@ -29,12 +29,22 @@
 - [x] key: สลับ agent (Tab/↑↓), zoom (Enter/z) / unzoom (Ctrl+B), ส่ง key เข้า agent ที่ focus
 - [ ] รันใน Ghostty/iTerm2 ได้จริง (visual — same gate as v0.0)
 
-## v0.2 — The wedge (จุดที่ไม่มี tool ไหนให้ฉัน) ← หัวใจ
-- [ ] **Triage home "Top-N ที่ต้องการคุณ"** — จัดอันดับ agent: waiting-input > stuck > done > running
-- [ ] **stall detection** — จับ "นิ่งมา X นาที" ต่อ agent (เริ่มจาก heuristic: ไม่มี output ใหม่)
-- [ ] **per-agent change log** — `git diff main...<branch>` ของ worktree แต่ละตัว → หน้า "agent นี้แก้อะไร" (diff stat + ไฟล์)
-- [ ] **tiered notification** — เฉพาะ waiting/stuck/fail ที่เด้ง, running เงียบ
-- [ ] calm UI: layout คงที่, palette สงบ, glanceable (อ่านแวบเดียวรู้เรื่อง)
+## v0.2 — The wedge (จุดที่ไม่มี tool ไหนให้ฉัน) ← หัวใจ ✅ built (`df3fb59`) · visual TTY pass pending → see `06-wedge-triage-stall-changelog.md`
+- [x] **Triage home "Top-N ที่ต้องการคุณ"** — จัดอันดับ agent: waiting-input > stuck > done > running (`state.rs`)
+- [x] **stall detection** — จับ "นิ่งมา X นาที" ต่อ agent (heuristic 45s: ไม่มี output ใหม่ → `state::STALL`)
+- [x] **per-agent change log** — `git diff main...<branch>` ของ worktree (`changelog.rs`) → key `c` เปิด diff panel
+- [x] **tiered notification** — banner `⚠ N need you` (waiting/stuck/fail), running เงียบ
+- [x] calm UI: layout คงที่, glanceable
+- [ ] รันใน Ghostty/iTerm2 ได้จริง (visual gate — ยังไม่เคยเห็นบน TTY จริง)
+
+## v0.2+ — Fleets / grid / plan / ctl (เกินสเปกเดิม, built) ✅ → see `05-fleets-grid.md`, `07-plan-orchestrator.md`, `08-control-bus-and-skill.md`
+- [x] adaptive grid (1/2/4/N panes), spatial 2D navigation, modal grid (`grid.rs`)
+- [x] runtime grouping (`n`) + multi-select broadcast
+- [x] `aviary plan "<work>"` — claude แตกงานเป็น fleet (pane ต่อ task) (`planner.rs`)
+- [x] `aviary ctl` control bus — spawn/kill/send เข้า cockpit ที่รันอยู่ (`control.rs`)
+- [x] `aviary-dev` skill — orchestrate parallel dev ผ่าน cockpit
+- [ ] persist runtime grouping/fleets กลับไป `aviary.toml` (ตอนนี้ runtime-only, หายตอนปิด)
+- [ ] bus event log panel ใน UI (โชว์ traffic จาก `ctl`)
 
 ## v0.3 — Process hygiene (เก็บกวาดเอง)
 - [ ] **auto kill process-tree** ตอนปิด agent/worktree (`process-wrap` kill + รอ wait)
