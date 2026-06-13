@@ -12,6 +12,55 @@ use std::{
 use bytes::Bytes;
 use portable_pty::{Child, CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 
+/// How long we let the process group wind down after SIGTERM before SIGKILL.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(4);
+/// How often we poll for child exit while waiting out the grace period.
+const SHUTDOWN_POLL: Duration = Duration::from_millis(100);
+
+/// Result of a graceful shutdown attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShutdownOutcome {
+    /// Process exited on its own (already gone, or after SIGTERM).
+    ExitedGracefully,
+    /// Process had to be SIGKILLed after the grace period elapsed.
+    Killed,
+}
+
+/// Pure SIGTERM-wait-then-SIGKILL sequencing, with the clock, sleeping, and
+/// signal/exit effects injected so it can be unit-tested without real
+/// processes. Returns whether the process left gracefully or had to be killed.
+fn run_shutdown_sequence(
+    grace: Duration,
+    poll: Duration,
+    mut send_term: impl FnMut(),
+    mut has_exited: impl FnMut() -> bool,
+    mut send_kill: impl FnMut(),
+    mut sleep: impl FnMut(Duration),
+    mut elapsed: impl FnMut() -> Duration,
+) -> ShutdownOutcome {
+    // Already gone — don't bother signalling a group that may have been reused.
+    if has_exited() {
+        return ShutdownOutcome::ExitedGracefully;
+    }
+
+    send_term();
+
+    while elapsed() < grace {
+        if has_exited() {
+            return ShutdownOutcome::ExitedGracefully;
+        }
+        sleep(poll);
+    }
+
+    // One last check so a process that exited right on the deadline isn't killed.
+    if has_exited() {
+        return ShutdownOutcome::ExitedGracefully;
+    }
+
+    send_kill();
+    ShutdownOutcome::Killed
+}
+
 pub struct PtySession {
     parser: Arc<RwLock<vt100::Parser>>,
     master: Box<dyn MasterPty + Send>,
@@ -154,6 +203,51 @@ impl PtySession {
     }
 
     pub fn kill(&mut self) {
+        self.terminate_tree();
+    }
+
+    /// Gracefully tear down the whole process tree the agent spawned.
+    ///
+    /// portable-pty puts the child in its own session (setsid in pre_exec), so
+    /// the child is the leader of a process group whose pgid == child pid. Any
+    /// subprocess claude/grok forks inherits that group, so signalling the group
+    /// (not just the direct child) is what stops orphans from leaking. We send
+    /// SIGTERM to the group, give it a few seconds to wind down, then SIGKILL
+    /// anything still alive. The raw child kill/wait at the end is the backstop
+    /// for the non-unix path and for a missing pid.
+    #[cfg(unix)]
+    fn terminate_tree(&mut self) {
+        use nix::sys::signal::{killpg, Signal};
+        use nix::unistd::Pid;
+
+        if let Some(pid) = self.pid {
+            // pid 0/1 would be "current/init group" — never signal those.
+            if pid > 1 {
+                let pgid = Pid::from_raw(pid as i32);
+                let start = Instant::now();
+                run_shutdown_sequence(
+                    SHUTDOWN_GRACE,
+                    SHUTDOWN_POLL,
+                    || {
+                        let _ = killpg(pgid, Signal::SIGTERM);
+                    },
+                    || matches!(self.child.try_wait(), Ok(Some(_))),
+                    || {
+                        let _ = killpg(pgid, Signal::SIGKILL);
+                    },
+                    std::thread::sleep,
+                    || start.elapsed(),
+                );
+            }
+        }
+
+        // Backstop: never orphan the direct child, even if pid was missing.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    #[cfg(not(unix))]
+    fn terminate_tree(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -161,8 +255,83 @@ impl PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        // Hygiene guard: never orphan the child, even on panic/early return.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // Hygiene guard: never orphan the tree, even on panic/early return.
+        self.terminate_tree();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// Drives `run_shutdown_sequence` with a virtual clock: `sleep` advances
+    /// time, `elapsed` reads it, and the process is considered exited once the
+    /// virtual clock passes `exit_at` (None = never exits).
+    struct Harness {
+        now: Cell<Duration>,
+        exit_at: Option<Duration>,
+        term_calls: Cell<u32>,
+        kill_calls: Cell<u32>,
+    }
+
+    impl Harness {
+        fn new(exit_at: Option<Duration>) -> Self {
+            Self {
+                now: Cell::new(Duration::ZERO),
+                exit_at,
+                term_calls: Cell::new(0),
+                kill_calls: Cell::new(0),
+            }
+        }
+
+        fn run(&self) -> ShutdownOutcome {
+            run_shutdown_sequence(
+                SHUTDOWN_GRACE,
+                SHUTDOWN_POLL,
+                || self.term_calls.set(self.term_calls.get() + 1),
+                || self.exit_at.is_some_and(|t| self.now.get() >= t),
+                || self.kill_calls.set(self.kill_calls.get() + 1),
+                |d| self.now.set(self.now.get() + d),
+                || self.now.get(),
+            )
+        }
+    }
+
+    #[test]
+    fn already_exited_sends_no_signals() {
+        let h = Harness::new(Some(Duration::ZERO));
+        assert_eq!(h.run(), ShutdownOutcome::ExitedGracefully);
+        assert_eq!(h.term_calls.get(), 0);
+        assert_eq!(h.kill_calls.get(), 0);
+    }
+
+    #[test]
+    fn exits_after_sigterm_within_grace() {
+        // Exits half a second in — well inside the grace window.
+        let h = Harness::new(Some(Duration::from_millis(500)));
+        assert_eq!(h.run(), ShutdownOutcome::ExitedGracefully);
+        assert_eq!(h.term_calls.get(), 1, "SIGTERM should be sent once");
+        assert_eq!(h.kill_calls.get(), 0, "SIGKILL must not be sent");
+    }
+
+    #[test]
+    fn escalates_to_sigkill_when_never_exits() {
+        let h = Harness::new(None);
+        assert_eq!(h.run(), ShutdownOutcome::Killed);
+        assert_eq!(h.term_calls.get(), 1, "SIGTERM should be sent once");
+        assert_eq!(h.kill_calls.get(), 1, "SIGKILL should be sent once");
+        assert!(
+            h.now.get() >= SHUTDOWN_GRACE,
+            "should wait out the full grace period before killing"
+        );
+    }
+
+    #[test]
+    fn exit_exactly_on_deadline_is_graceful() {
+        // Process exits right at the grace boundary; the post-loop check catches it.
+        let h = Harness::new(Some(SHUTDOWN_GRACE));
+        assert_eq!(h.run(), ShutdownOutcome::ExitedGracefully);
+        assert_eq!(h.kill_calls.get(), 0);
     }
 }
