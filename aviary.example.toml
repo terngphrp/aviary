@@ -1,0 +1,20 @@
+# Aviary config — copy to `aviary.toml` and edit.
+# Each [[agents]] launches one harness in its own git worktree cut from `repo`.
+# Worktrees land in ./.aviary/worktrees/<name> on branch aviary/<name>.
+
+[[agents]]
+name = "scout"            # display name + worktree/branch slug (must be unique)
+harness = "claude"        # claude | kimi | grok | shell
+task = "explore the auth module and list risks"   # optional; claude/grok take it as a prompt arg
+repo = "/path/to/your/repo"
+
+[[agents]]
+name = "builder"
+harness = "grok"
+task = "implement the fix for issue #42"
+repo = "/path/to/your/repo"
+
+[[agents]]
+name = "sandbox"
+harness = "shell"         # control case — a plain interactive shell
+repo = "/path/to/your/repo"

@@ -1,0 +1,29 @@
+[package]
+name = "aviary"
+version = "0.1.0"
+edition = "2021"
+description = "Personal-use Rust TUI supervising a fleet of AI coding agents in isolated git worktrees"
+
+[lib]
+name = "aviary"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aviary"
+path = "src/main.rs"
+
+# v0.0 make-or-break render spike, kept as a standalone reference binary
+[[bin]]
+name = "aviary-spike"
+path = "src/bin/spike.rs"
+
+[dependencies]
+# pin vt100 to tui-term 0.3.4's exact version so the Screen type matches
+ratatui = "0.30"
+tui-term = "0.3.4"
+portable-pty = "0.9"
+vt100 = "=0.16.2"
+crossterm = "0.29"
+bytes = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

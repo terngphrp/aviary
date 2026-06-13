@@ -14,19 +14,20 @@
 
 ---
 
-## v0.0 — Spike (make-or-break, ครึ่งวัน) ⚠️ ทำก่อนตัดสินใจอื่น
-- [ ] `tui-term` + `portable-pty`: รัน `claude` ใน pane 80x24 → render ถูก, key เข้าได้, resize ได้
-- [ ] ทดสอบ `kimi` + `grok` ใน pane เดียวกัน (alt-screen/true-color เพี้ยนไหม)
-- [ ] ทดสอบใน Ghostty + iTerm2 + Apple Terminal
-- [ ] **go/no-go:** ถ้า render ใช้ได้ → ลุย v0.1 / ถ้าเพี้ยนหนัก → switch ไป attach-out model (ADR-001 fallback)
+## v0.0 — Spike (make-or-break) ✅ build + capture proven · visual TTY pass pending → see `03-spike-v0.0-findings.md`
+- [x] `tui-term` + `portable-pty`: stack compiles (tui-term 0.3.4 ↔ ratatui 0.30.1 — version hell closed)
+- [x] PTY + vt100 capture proven (`aviary-spike --probe date` captured exactly)
+- [x] agents spawn into the PTY (claude + grok procs confirmed live)
+- [ ] **visual go/no-go** (human, real terminal): render not garbled + keys + resize, in Ghostty/iTerm2/Apple Terminal
+- artifact: `src/bin/spike.rs` (`aviary-spike` binary)
 
-## v0.1 — Walking skeleton (เห็น + สลับ)
-- [ ] spawn agent ใน PTY ผ่าน `process-wrap` (group/job object ตั้งแต่แรก — เผื่อ kill-tree)
-- [ ] launch ใน worktree แยก (v0 แค่ `git worktree add` ตรง ๆ ก่อน, ยังไม่ทำ pool)
-- [ ] config ง่าย ๆ: `aviary.toml` = list ของ {name, harness, task, repo}
-- [ ] ratatui layout: overview (ซ้าย) + focused agent PTY (ขวา/zoom)
-- [ ] key: สลับ agent, zoom/unzoom (Esc), ส่ง key เข้า agent ที่ focus
-- [ ] รันใน Ghostty/iTerm2 ได้จริง
+## v0.1 — Walking skeleton (เห็น + สลับ) ✅ built + headless-verified · visual pass pending → see `04-v0.1-walking-skeleton.md`
+- [x] spawn agent ใน PTY (`PtySession`, Drop-kill guard; full `process-wrap` kill-tree → v0.3)
+- [x] launch ใน worktree แยก (`git worktree add -B`, idempotent — ADR-002)
+- [x] config ง่าย ๆ: `aviary.toml` = list ของ {name, harness, task, repo}
+- [x] ratatui layout: overview (ซ้าย list + preview) + zoom (focused agent PTY)
+- [x] key: สลับ agent (Tab/↑↓), zoom (Enter/z) / unzoom (Ctrl+B), ส่ง key เข้า agent ที่ focus
+- [ ] รันใน Ghostty/iTerm2 ได้จริง (visual — same gate as v0.0)
 
 ## v0.2 — The wedge (จุดที่ไม่มี tool ไหนให้ฉัน) ← หัวใจ
 - [ ] **Triage home "Top-N ที่ต้องการคุณ"** — จัดอันดับ agent: waiting-input > stuck > done > running

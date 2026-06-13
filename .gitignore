@@ -1,7 +1,6 @@
-# Rust
+# Rust (binary app → commit Cargo.lock)
 /target/
 **/*.rs.bk
-Cargo.lock
 
 # Aviary runtime state
 .aviary/
