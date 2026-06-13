@@ -114,6 +114,11 @@ Notes:
 
 ## Quickstart
 
+**Fastest:** `cd` into any git repo and run `aviary` — with no `aviary.toml` it opens a
+cockpit with one scratch **shell** (no agent, no tokens). Add agents with `n` /
+`aviary ctl spawn`, or `w` to save the layout. Or jump straight to a fleet with
+`aviary plan "<what to build>"`. For a fixed, reusable fleet, write a config:
+
 1. Copy and edit the config:
 
    ```sh

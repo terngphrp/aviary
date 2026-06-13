@@ -140,17 +140,18 @@ fn is_git_repo(dir: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-/// The no-config fallback: one claude agent rooted at the current repo. `w` will
-/// persist this (plus anything you spawn) to `aviary.toml`.
+/// The no-config fallback: one plain **shell** rooted at the current repo — a free
+/// scratch pane, no agent (and no tokens) until you ask for one. Add claude/grok/kimi
+/// agents with `n` / `aviary ctl spawn`; `w` persists the result to `aviary.toml`.
 fn default_config(base: &std::path::Path) -> Config {
     Config {
         fleets: vec![FleetConfig {
             name: "default".to_string(),
             description: Some("ad-hoc cockpit (no aviary.toml)".to_string()),
             agents: vec![AgentConfig {
-                name: "agent".to_string(),
-                harness: "claude".to_string(),
-                description: Some("default agent — add more with n / aviary ctl spawn".to_string()),
+                name: "shell".to_string(),
+                harness: "shell".to_string(),
+                description: Some("scratch shell — add agents with n / aviary ctl spawn".to_string()),
                 task: None,
                 repo: base.display().to_string(),
             }],
