@@ -5,9 +5,23 @@ A personal-use Rust TUI that supervises a fleet of AI coding agents
 ADHD-friendly "calm cockpit" that shows you who needs you, what each agent
 changed, and cleans up after itself.
 
-> Status: early (v0.1, building). The make-or-break PTY-embed render is proven;
-> fleets + adaptive grid + multi-select broadcast, the triage/stall/change-log
-> wedge, an `aviary plan` orchestrator, and an `aviary ctl` control bus are in.
+<p align="center">
+  <img src="logos/11.jpg" alt="Aviary — a fleet of coding-bird agents, each in its own pane and git worktree, supervised in one grid" width="440">
+</p>
+
+**The picture is the whole idea.** Each cell in the grid is one agent (`AGENT-03`,
+`AGENT-12`, …) coding away in its **own pane** — and that pane is its **own git
+worktree** (`git worktree add`, left edge). You watch them all at once instead of
+`cd`-ing between terminals. The frame is the loop aviary runs *for* you: `git status
+--porcelain` to see **what each one changed**, `cargo check && echo 'stable'` to know
+it's safe, all wrapped in `fn supervise_fleet() -> Result<(), AgentError>`. When one
+finishes (the `refactor complete` bird), it surfaces to you — *who needs me / what did
+they do / clean up*, in one glance. It's git-native: every agent lives on its own branch.
+
+> Status: v0.0–v0.4 shipped. PTY-embed render, fleets + adaptive grid + multi-select
+> broadcast, the triage/stall/change-log wedge, `aviary plan` (now with a clarify-first
+> interview), the `aviary ctl` control bus, process-group hygiene + `aviary clean`, and
+> accurate claude state via lifecycle hooks. Visual TTY pass is the remaining gate.
 
 ---
 
