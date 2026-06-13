@@ -67,9 +67,30 @@ fn main() {
     }
 }
 
+/// Resolve which config to load: the given path if it exists, else fall back to
+/// ~/.config/aviary/aviary.toml so `aviary` can be run from anywhere.
+fn resolve_config(given: &std::path::Path) -> aviary::Result<PathBuf> {
+    if given.exists() {
+        return Ok(given.to_path_buf());
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let fallback = PathBuf::from(home).join(".config/aviary/aviary.toml");
+        if fallback.exists() {
+            return Ok(fallback);
+        }
+    }
+    Err(format!(
+        "no config found: '{}' (and no ~/.config/aviary/aviary.toml).\n\
+         Create aviary.toml here (see aviary.example.toml) or pass --config <path>.",
+        given.display()
+    )
+    .into())
+}
+
 fn run() -> aviary::Result<()> {
     let args = parse_args();
-    let cfg = Config::load(&args.config)?;
+    let cfg_path = resolve_config(&args.config)?;
+    let cfg = Config::load(&cfg_path)?;
     preflight(&cfg)?;
 
     if let Some(secs) = args.dry_run {
@@ -118,6 +139,7 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal, cfg: &Config) -> aviary::Res
     let mut app = App::launch(cfg, &base, spawn_cols, spawn_rows)?;
 
     loop {
+        app.poll_states();
         sync_sizes(&mut app, terminal.size()?);
         terminal.draw(|f| ui::render(f, &app))?;
 
@@ -207,9 +229,16 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             KeyCode::Char(' ') => app.toggle_select(),
             KeyCode::Char('a') => app.select_focused_fleet(),
             KeyCode::Char('n') => app.naming = Some(String::new()),
+            KeyCode::Char('c') => app.toggle_changelog(),
             KeyCode::Enter => app.enter_grid(),
             KeyCode::Char('b') => app.broadcast = Some(String::new()),
-            KeyCode::Esc => app.clear_selection(),
+            KeyCode::Esc => {
+                if app.changelog.is_some() {
+                    app.changelog = None;
+                } else {
+                    app.clear_selection();
+                }
+            }
             _ => {}
         },
         View::Grid if app.grid_drive => match key.code {
@@ -271,7 +300,7 @@ fn run_dry(cfg: &Config, secs: u64) -> aviary::Result<()> {
                 "  {} ({}) · {} · pid {:?} · {} rows · {}",
                 a.name,
                 a.harness,
-                a.status(),
+                a.state().label(),
                 a.session.pid(),
                 rows,
                 a.worktree.display()

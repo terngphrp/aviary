@@ -4,8 +4,9 @@ use std::{
     io::{Read, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, RwLock,
+        mpsc, Arc, Mutex, RwLock,
     },
+    time::{Duration, Instant},
 };
 
 use bytes::Bytes;
@@ -17,6 +18,10 @@ pub struct PtySession {
     child: Box<dyn Child + Send + Sync>,
     tx: mpsc::Sender<Bytes>,
     child_done: Arc<AtomicBool>,
+    /// Last time the agent produced output (for stall detection).
+    last_activity: Arc<Mutex<Instant>>,
+    /// Exit success, recorded once the child is reaped (None until then).
+    exit_recorded: Option<bool>,
     /// Child pid, recorded for the v0.3 kill-tree work.
     pid: Option<u32>,
 }
@@ -50,16 +55,21 @@ impl PtySession {
 
         let parser = Arc::new(RwLock::new(vt100::Parser::new(rows, cols, 0)));
         let child_done = Arc::new(AtomicBool::new(false));
+        let last_activity = Arc::new(Mutex::new(Instant::now()));
 
         {
             let parser = parser.clone();
             let child_done = child_done.clone();
+            let last_activity = last_activity.clone();
             std::thread::spawn(move || {
                 let mut buf = [0u8; 8192];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
+                            if let Ok(mut t) = last_activity.lock() {
+                                *t = Instant::now();
+                            }
                             if let Ok(mut p) = parser.write() {
                                 p.process(&buf[..n]);
                             }
@@ -85,8 +95,32 @@ impl PtySession {
             child,
             tx,
             child_done,
+            last_activity,
+            exit_recorded: None,
             pid,
         })
+    }
+
+    /// Time since the agent last produced output.
+    pub fn idle_for(&self) -> Duration {
+        self.last_activity
+            .lock()
+            .map(|t| t.elapsed())
+            .unwrap_or_default()
+    }
+
+    /// Reap the child once it's done so we can report success/failure. Cheap to
+    /// call every frame — it records the exit code at most once.
+    pub fn poll_exit(&mut self) {
+        if self.exit_recorded.is_none() && self.is_done() {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                self.exit_recorded = Some(status.success());
+            }
+        }
+    }
+
+    pub fn exit_ok(&self) -> Option<bool> {
+        self.exit_recorded
     }
 
     pub fn send(&self, bytes: Vec<u8>) {

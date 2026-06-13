@@ -10,7 +10,10 @@ use ratatui::{
 };
 use tui_term::widget::PseudoTerminal;
 
-use crate::app::{App, View};
+use crate::{
+    app::{App, View},
+    state::AgentState,
+};
 
 const LIST_WIDTH: u16 = 32;
 
@@ -86,16 +89,41 @@ pub fn render(f: &mut Frame, app: &App) {
     render_status(f, app, status);
 }
 
-fn agent_dot(status: &str) -> (&'static str, Color) {
-    match status {
-        "running" => ("●", Color::Green),
-        _ => ("○", Color::DarkGray),
+/// Tiered: error/idle "pop" (red/yellow); running is a calm dim green; done muted.
+fn state_dot(s: AgentState) -> (&'static str, Color) {
+    match s {
+        AgentState::Error => ("✗", Color::Red),
+        AgentState::Idle => ("●", Color::Yellow),
+        AgentState::Running => ("·", Color::Green),
+        AgentState::Finished => ("○", Color::DarkGray),
     }
 }
 
 fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
     let mut items: Vec<ListItem> = Vec::new();
     let mut focused_row = 0usize;
+
+    // Triage banner: who needs you, most urgent first.
+    let needs = app.needs_you();
+    if !needs.is_empty() {
+        let names: Vec<String> = needs.iter().take(4).map(|&i| app.agents[i].name.clone()).collect();
+        let more = if needs.len() > 4 {
+            format!(" +{}", needs.len() - 4)
+        } else {
+            String::new()
+        };
+        items.push(ListItem::new(Line::from(vec![
+            Span::styled(
+                format!(" ⚠ {} need you ", needs.len()),
+                Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(" {}{more}", names.join(" ")),
+                Style::default().fg(Color::Yellow),
+            ),
+        ])));
+        items.push(ListItem::new(Line::from("")));
+    }
 
     // A lone auto-generated "default" fleet (legacy flat config) gets no header.
     let hide_headers = app.fleets.len() == 1 && app.fleets[0].name == "default";
@@ -120,7 +148,7 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
                 focused_row = items.len();
             }
             let a = &app.agents[idx];
-            let (dot, dot_color) = agent_dot(a.status());
+            let (dot, dot_color) = state_dot(a.state());
             let check = if app.selected.contains(&idx) { "◼" } else { "·" };
             let mut spans = vec![
                 Span::styled(
@@ -171,7 +199,7 @@ fn pane_block(app: &App, idx: usize, active: bool, driving: bool) -> Block<'stat
     let a = &app.agents[idx];
     let mark = if app.selected.contains(&idx) { "◼ " } else { "" };
     let drive = if active && driving { "▶ " } else { "" };
-    let title = format!(" {drive}{mark}{} · {} · {} ", a.name, a.harness, a.status());
+    let title = format!(" {drive}{mark}{} · {} · {} ", a.name, a.harness, a.state().label());
     let border = match (active, driving) {
         (true, true) => Color::Green,
         (true, false) => Color::Cyan,
@@ -189,6 +217,22 @@ fn pane_block(app: &App, idx: usize, active: bool, driving: bool) -> Block<'stat
 }
 
 fn render_preview(f: &mut Frame, app: &App, area: Rect) {
+    // Change-log panel takes over the preview when active.
+    if let Some((idx, text)) = &app.changelog {
+        let name = app.agents.get(*idx).map(|a| a.name.as_str()).unwrap_or("?");
+        let block = Block::default().borders(Borders::ALL).title(Span::styled(
+            format!(" changes · {name} "),
+            Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD),
+        ));
+        f.render_widget(
+            Paragraph::new(text.clone())
+                .block(block)
+                .style(Style::default().fg(Color::Gray)),
+            area,
+        );
+        return;
+    }
+
     if let Some(&idx) = app.grid_set().first() {
         let block = pane_block(app, idx, true, false);
         app.agents[idx]
@@ -268,7 +312,9 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
                 key("Enter"),
                 dim(" grid  "),
                 key("b"),
-                dim(" broadcast  "),
+                dim(" cast  "),
+                key("c"),
+                dim(" changes  "),
                 key("Ctrl+Q"),
                 dim(" quit"),
             ]),

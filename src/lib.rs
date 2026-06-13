@@ -2,11 +2,13 @@
 //! isolated git worktrees. v0.1 = walking skeleton (multiplex + switch/zoom).
 
 pub mod app;
+pub mod changelog;
 pub mod config;
 pub mod grid;
 pub mod harness;
 pub mod keys;
 pub mod pty;
+pub mod state;
 pub mod ui;
 pub mod worktree;
 

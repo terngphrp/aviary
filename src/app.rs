@@ -19,12 +19,13 @@ pub struct AgentRuntime {
 }
 
 impl AgentRuntime {
-    pub fn status(&self) -> &'static str {
-        if self.session.is_done() {
-            "exited"
-        } else {
-            "running"
-        }
+    pub fn state(&self) -> crate::state::AgentState {
+        crate::state::AgentState::derive(
+            self.session.is_done(),
+            self.session.exit_ok(),
+            self.session.idle_for(),
+            crate::state::STALL,
+        )
     }
 }
 
@@ -59,6 +60,8 @@ pub struct App {
     pub broadcast: Option<String>,
     /// `Some(buffer)` while naming a new fleet (group) from the selection.
     pub naming: Option<String>,
+    /// `Some((agent_idx, text))` while showing a change log instead of the preview.
+    pub changelog: Option<(usize, String)>,
 }
 
 impl App {
@@ -111,11 +114,42 @@ impl App {
             grid_drive: false,
             broadcast: None,
             naming: None,
+            changelog: None,
         })
     }
 
     pub fn input_active(&self) -> bool {
         self.broadcast.is_some() || self.naming.is_some()
+    }
+
+    /// Reap finished children so their state resolves to done/error.
+    pub fn poll_states(&mut self) {
+        for a in &mut self.agents {
+            a.session.poll_exit();
+        }
+    }
+
+    /// Agents that need attention (error/idle), most urgent first — the
+    /// "Top-N that need you" triage list.
+    pub fn needs_you(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = self
+            .display
+            .iter()
+            .copied()
+            .filter(|&i| self.agents[i].state().needs_you())
+            .collect();
+        v.sort_by_key(|&i| self.agents[i].state().rank());
+        v
+    }
+
+    /// Toggle the change-log panel for the focused agent.
+    pub fn toggle_changelog(&mut self) {
+        if matches!(self.changelog, Some((i, _)) if i == self.focused) {
+            self.changelog = None;
+        } else if let Some(a) = self.agents.get(self.focused) {
+            let text = crate::changelog::summary(&a.worktree);
+            self.changelog = Some((self.focused, text));
+        }
     }
 
     fn display_pos(&self) -> usize {
