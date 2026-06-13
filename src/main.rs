@@ -83,7 +83,9 @@ fn resolve_config(given: &std::path::Path) -> aviary::Result<PathBuf> {
     }
     Err(format!(
         "no config found: '{}' (and no ~/.config/aviary/aviary.toml).\n\
-         Create aviary.toml here (see aviary.example.toml) or pass --config <path>.",
+         To dev right here with no config, let claude split the work into a fleet:\n    \
+         aviary plan \"<what to build>\"\n\
+         Or define a fixed fleet: create aviary.toml (see aviary.example.toml) or pass --config <path>.",
         given.display()
     )
     .into())
