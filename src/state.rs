@@ -39,6 +39,16 @@ impl AgentState {
         }
     }
 
+    pub fn from_label(s: &str) -> Option<AgentState> {
+        match s.trim().to_lowercase().as_str() {
+            "running" => Some(AgentState::Running),
+            "idle" | "blocked" | "waiting" => Some(AgentState::Idle),
+            "done" | "finished" => Some(AgentState::Finished),
+            "error" | "failed" => Some(AgentState::Error),
+            _ => None,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             AgentState::Running => "running",

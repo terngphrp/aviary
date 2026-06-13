@@ -4,6 +4,7 @@
 pub mod app;
 pub mod changelog;
 pub mod config;
+pub mod control;
 pub mod grid;
 pub mod harness;
 pub mod keys;

@@ -91,8 +91,10 @@ fn resolve_config(given: &std::path::Path) -> aviary::Result<PathBuf> {
 
 fn run() -> aviary::Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    if argv.first().map(String::as_str) == Some("plan") {
-        return run_plan(&argv[1..]);
+    match argv.first().map(String::as_str) {
+        Some("plan") => return run_plan(&argv[1..]),
+        Some("ctl") => return run_ctl(&argv[1..]),
+        _ => {}
     }
 
     let args = parse_args();
@@ -154,7 +156,13 @@ fn run_tui(
         app.enter_grid();
     }
 
+    // Inbound control channel (`aviary ctl ...` / the bus).
+    let mut control = aviary::control::ControlTail::open(&base)?;
+
     loop {
+        for cmd in control.poll() {
+            app.apply(cmd);
+        }
         app.poll_states();
         sync_sizes(&mut app, terminal.size()?);
         terminal.draw(|f| ui::render(f, &app))?;
@@ -399,6 +407,93 @@ fn unique_slug(raw: &str, used: &mut HashSet<String>) -> String {
         n += 1;
     }
     name
+}
+
+/// `aviary ctl <cmd> [--flags]` — append a command to the running cockpit's bus.
+fn run_ctl(rest: &[String]) -> aviary::Result<()> {
+    const USAGE: &str =
+        "usage: aviary ctl <spawn|send|broadcast|note|state|kill> [--flags]\n  \
+         spawn --name X [--harness claude] [--task ..] [--desc ..] [--fleet ..] [--repo ..]\n  \
+         send --to X --text ..\n  broadcast (--to a,b | --all) --text ..\n  \
+         note --name X --desc ..\n  state --name X --state running|idle|done|error\n  kill --name X";
+    let cmd = rest.first().ok_or(USAGE)?.as_str();
+    let flags = parse_flags(&rest[1..]);
+    let get = |k: &str| flags.get(k).cloned();
+    let req = |k: &str| get(k).ok_or_else(|| format!("ctl {cmd}: missing --{k}\n{USAGE}"));
+
+    let mut obj = serde_json::Map::new();
+    obj.insert("cmd".into(), serde_json::Value::String(cmd.to_string()));
+    match cmd {
+        "spawn" => {
+            obj.insert("name".into(), req("name")?.into());
+            for (flag, key) in [
+                ("harness", "harness"),
+                ("task", "task"),
+                ("desc", "description"),
+                ("fleet", "fleet"),
+                ("repo", "repo"),
+            ] {
+                if let Some(v) = get(flag) {
+                    obj.insert(key.into(), v.into());
+                }
+            }
+        }
+        "send" => {
+            obj.insert("to".into(), req("to")?.into());
+            obj.insert("text".into(), req("text")?.into());
+        }
+        "broadcast" => {
+            if flags.contains_key("all") {
+                obj.insert("all".into(), true.into());
+            } else {
+                let to: Vec<serde_json::Value> = req("to")?
+                    .split(',')
+                    .map(|s| s.trim().to_string().into())
+                    .collect();
+                obj.insert("to".into(), to.into());
+            }
+            obj.insert("text".into(), req("text")?.into());
+        }
+        "note" => {
+            obj.insert("name".into(), req("name")?.into());
+            obj.insert("description".into(), req("desc")?.into());
+        }
+        "state" => {
+            obj.insert("name".into(), req("name")?.into());
+            obj.insert("state".into(), req("state")?.into());
+        }
+        "kill" => {
+            obj.insert("name".into(), req("name")?.into());
+        }
+        other => return Err(format!("unknown ctl command '{other}'\n{USAGE}").into()),
+    }
+
+    let line = serde_json::to_string(&serde_json::Value::Object(obj))?;
+    let base = std::env::current_dir()?;
+    aviary::control::append(&base, &line)?;
+    eprintln!("aviary ctl: {cmd} → {}", aviary::control::control_path(&base).display());
+    Ok(())
+}
+
+/// Parse `--key value` / `--flag` into a map (bool flags map to "true").
+fn parse_flags(args: &[String]) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let mut i = 0;
+    while i < args.len() {
+        if let Some(key) = args[i].strip_prefix("--") {
+            match args.get(i + 1) {
+                Some(v) if !v.starts_with("--") => {
+                    map.insert(key.to_string(), v.clone());
+                    i += 1;
+                }
+                _ => {
+                    map.insert(key.to_string(), "true".to_string());
+                }
+            }
+        }
+        i += 1;
+    }
+    map
 }
 
 /// Headless integration check: spawn the whole fleet, capture, report, kill.

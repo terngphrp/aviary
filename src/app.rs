@@ -5,7 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{config::Config, harness, pty::PtySession, worktree};
+use crate::{
+    config::{AgentConfig, Config},
+    control::Command,
+    harness,
+    pty::PtySession,
+    state::AgentState,
+    worktree,
+};
 
 pub struct AgentRuntime {
     pub name: String,
@@ -16,16 +23,25 @@ pub struct AgentRuntime {
     pub session: PtySession,
     /// Current PTY size; resized lazily when this agent is shown.
     pub size: (u16, u16),
+    /// Self-reported state (via `aviary ctl state`); overrides the heuristic.
+    pub manual_state: Option<AgentState>,
+    /// Killed agents stay in the Vec (to keep indices stable) but leave the UI.
+    pub dead: bool,
 }
 
 impl AgentRuntime {
-    pub fn state(&self) -> crate::state::AgentState {
-        crate::state::AgentState::derive(
-            self.session.is_done(),
-            self.session.exit_ok(),
-            self.session.idle_for(),
-            crate::state::STALL,
-        )
+    pub fn state(&self) -> AgentState {
+        if self.dead {
+            return AgentState::Finished;
+        }
+        self.manual_state.unwrap_or_else(|| {
+            AgentState::derive(
+                self.session.is_done(),
+                self.session.exit_ok(),
+                self.session.idle_for(),
+                crate::state::STALL,
+            )
+        })
     }
 }
 
@@ -62,51 +78,28 @@ pub struct App {
     pub naming: Option<String>,
     /// `Some((agent_idx, text))` while showing a change log instead of the preview.
     pub changelog: Option<(usize, String)>,
+    /// Project root (where .aviary/ lives) — for live spawns.
+    base: PathBuf,
+    /// Repo used for live `ctl spawn` when none is given.
+    default_repo: String,
+    /// PTY size new live agents start at (resized when shown).
+    spawn_size: (u16, u16),
 }
 
 impl App {
     pub fn launch(cfg: &Config, base: &Path, spawn_cols: u16, spawn_rows: u16) -> crate::Result<App> {
-        let mut agents = Vec::new();
-        let mut fleets = Vec::new();
-        let mut display = Vec::new();
+        let default_repo = cfg
+            .fleets
+            .iter()
+            .flat_map(|f| f.agents.first())
+            .next()
+            .map(|a| a.repo.clone())
+            .unwrap_or_else(|| base.display().to_string());
 
-        for (fi, fc) in cfg.fleets.iter().enumerate() {
-            let mut members = Vec::new();
-            for a in &fc.agents {
-                let dest = base.join(".aviary/worktrees").join(&a.name);
-                let branch = format!("aviary/{}", a.name);
-                let repo = Path::new(&a.repo);
-                let wt = worktree::ensure(repo, &branch, &dest)
-                    .map_err(|e| format!("agent '{}': {e}", a.name))?;
-
-                let cmd = harness::build_command(a, &wt);
-                let session = PtySession::spawn(cmd, spawn_cols, spawn_rows)
-                    .map_err(|e| format!("agent '{}': {e}", a.name))?;
-
-                let idx = agents.len();
-                agents.push(AgentRuntime {
-                    name: a.name.clone(),
-                    harness: a.harness.clone(),
-                    description: a.description.clone(),
-                    fleet: fi,
-                    worktree: wt,
-                    session,
-                    size: (spawn_cols, spawn_rows),
-                });
-                members.push(idx);
-                display.push(idx);
-            }
-            fleets.push(Fleet {
-                name: fc.name.clone(),
-                description: fc.description.clone(),
-                members,
-            });
-        }
-
-        Ok(App {
-            agents,
-            fleets,
-            display,
+        let mut app = App {
+            agents: Vec::new(),
+            fleets: Vec::new(),
+            display: Vec::new(),
             focused: 0,
             selected: HashSet::new(),
             view: View::Sidebar,
@@ -115,7 +108,136 @@ impl App {
             broadcast: None,
             naming: None,
             changelog: None,
-        })
+            base: base.to_path_buf(),
+            default_repo,
+            spawn_size: (spawn_cols, spawn_rows),
+        };
+
+        for fc in &cfg.fleets {
+            let fi = app.fleets.len();
+            app.fleets.push(Fleet {
+                name: fc.name.clone(),
+                description: fc.description.clone(),
+                members: Vec::new(),
+            });
+            for a in &fc.agents {
+                app.spawn_into_fleet(a, fi)?;
+            }
+        }
+        Ok(app)
+    }
+
+    /// Spawn one agent (worktree + PTY) and attach it to fleet `fi`.
+    fn spawn_into_fleet(&mut self, a: &AgentConfig, fi: usize) -> crate::Result<usize> {
+        let dest = self.base.join(".aviary/worktrees").join(&a.name);
+        let branch = format!("aviary/{}", a.name);
+        let wt = worktree::ensure(Path::new(&a.repo), &branch, &dest)
+            .map_err(|e| format!("agent '{}': {e}", a.name))?;
+        let cmd = harness::build_command(a, &wt);
+        let (c, r) = self.spawn_size;
+        let session =
+            PtySession::spawn(cmd, c, r).map_err(|e| format!("agent '{}': {e}", a.name))?;
+
+        let idx = self.agents.len();
+        self.agents.push(AgentRuntime {
+            name: a.name.clone(),
+            harness: a.harness.clone(),
+            description: a.description.clone(),
+            fleet: fi,
+            worktree: wt,
+            session,
+            size: self.spawn_size,
+            manual_state: None,
+            dead: false,
+        });
+        self.fleets[fi].members.push(idx);
+        self.display.push(idx);
+        Ok(idx)
+    }
+
+    fn find_agent(&self, name: &str) -> Option<usize> {
+        self.agents
+            .iter()
+            .position(|a| !a.dead && a.name == name)
+    }
+
+    /// Apply one control-channel command live.
+    pub fn apply(&mut self, cmd: Command) {
+        match cmd {
+            Command::Spawn {
+                name,
+                harness,
+                task,
+                description,
+                fleet,
+                repo,
+            } => {
+                if self.find_agent(&name).is_some() {
+                    return; // name in use — ignore
+                }
+                let fleet_name = fleet.unwrap_or_else(|| "spawned".to_string());
+                let fi = self
+                    .fleets
+                    .iter()
+                    .position(|f| f.name == fleet_name)
+                    .unwrap_or_else(|| {
+                        self.fleets.push(Fleet {
+                            name: fleet_name.clone(),
+                            description: None,
+                            members: Vec::new(),
+                        });
+                        self.fleets.len() - 1
+                    });
+                let cfg = AgentConfig {
+                    name,
+                    harness: harness.unwrap_or_else(|| "claude".to_string()),
+                    description,
+                    task,
+                    repo: repo.unwrap_or_else(|| self.default_repo.clone()),
+                };
+                let _ = self.spawn_into_fleet(&cfg, fi);
+            }
+            Command::Send { to, text } => {
+                if let Some(i) = self.find_agent(&to) {
+                    let mut b = text.into_bytes();
+                    b.push(b'\r');
+                    self.agents[i].session.send(b);
+                }
+            }
+            Command::Broadcast { to, all, text } => {
+                let targets: Vec<usize> = if all {
+                    self.display.clone()
+                } else {
+                    to.iter().filter_map(|n| self.find_agent(n)).collect()
+                };
+                for i in targets {
+                    let mut b = text.clone().into_bytes();
+                    b.push(b'\r');
+                    self.agents[i].session.send(b);
+                }
+            }
+            Command::Note { name, description } => {
+                if let Some(i) = self.find_agent(&name) {
+                    self.agents[i].description = Some(description);
+                }
+            }
+            Command::State { name, state } => {
+                if let Some(i) = self.find_agent(&name) {
+                    self.agents[i].manual_state = AgentState::from_label(&state);
+                }
+            }
+            Command::Kill { name } => {
+                if let Some(i) = self.find_agent(&name) {
+                    self.agents[i].session.kill();
+                    self.agents[i].dead = true;
+                    for f in &mut self.fleets {
+                        f.members.retain(|&m| m != i);
+                    }
+                    self.selected.remove(&i);
+                    self.reindex();
+                }
+            }
+        }
     }
 
     pub fn input_active(&self) -> bool {
