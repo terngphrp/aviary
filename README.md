@@ -1,0 +1,242 @@
+# Aviary
+
+A personal-use Rust TUI that supervises a fleet of AI coding agents
+(claude / kimi / grok / shell), each in its own isolated git worktree — an
+ADHD-friendly "calm cockpit" that shows you who needs you, what each agent
+changed, and cleans up after itself.
+
+> Status: early (v0.1, building). The make-or-break PTY-embed render is proven;
+> fleets + adaptive grid + multi-select broadcast, the triage/stall/change-log
+> wedge, an `aviary plan` orchestrator, and an `aviary ctl` control bus are in.
+
+---
+
+## The pain it fixes
+
+Running several coding agents in parallel (in tmux, or several terminals) breaks down fast:
+
+1. **You don't know which agent needs you.** They sit waiting / stuck / finished while you
+   scan terminals one by one.
+2. **You don't know what each one changed.** You `cd` into worktrees and run `git` by hand.
+3. **Orphans pile up.** Killed panes leave child processes and stale worktrees around.
+
+Aviary is the cockpit that answers "who needs me / what did they do / clean up" in one glance.
+
+It deliberately does **not** try to be another generic "parallel worktree agents" tool
+(that space is crowded). The defensible wedge is the *integration* of three things no
+terminal-native tool combines: **daemonless process hygiene**, **ADHD-first calm
+supervision** (triage / stall / tiered alerts), and **deep per-agent audit** (change log).
+
+---
+
+## Features
+
+- **Fleets** — group agents into named fleets, each with a description. `[[fleets]]` in
+  `aviary.toml` (legacy flat `[[agents]]` still works).
+- **Embedded panes** — every agent runs full-screen in a PTY rendered inside the TUI
+  (`tui-term` + `portable-pty` + `vt100`). Watch and drive them live.
+- **Adaptive grid** — tile the agents you select: 1 = full, 2 = split, 3 = row, 4 = 2×2,
+  more = √-grid. Spatial pane navigation (arrows move geometrically).
+- **Multi-select + broadcast** — tick agents across fleets, send one command to all of them.
+- **Triage (the wedge)** — a `⚠ N need you` banner, most urgent first; tiered calm coloring
+  (error/idle pop, running stays quiet); stall detection from output silence.
+- **Per-agent change log** — `git status` + `diff --stat` for each worktree, no manual `git`.
+- **`aviary plan "<work>"`** — claude decomposes the work into independent sub-tasks and
+  aviary opens one pane per task.
+- **`aviary ctl …`** — a control bus: any process (or agent) can spawn/send/broadcast/
+  note/kill live. Agents message each other through it.
+- **Process hygiene** — children are killed on exit (a `Drop` guard); worktrees are isolated.
+
+---
+
+## Install
+
+Requires a recent Rust toolchain (built on 1.96) and `git`.
+
+```sh
+git clone <this repo> ~/Downloads/work/aviary
+cd ~/Downloads/work/aviary
+cargo install --path . --bins        # installs `aviary` + `aviary-spike` to ~/.cargo/bin
+```
+
+`~/.cargo/bin` must be on your `PATH` (it usually is). Then `aviary` works from anywhere.
+
+Config resolution: `./aviary.toml` → else `~/.config/aviary/aviary.toml` → else a helpful error.
+To run from anywhere:
+
+```sh
+mkdir -p ~/.config/aviary && cp aviary.example.toml ~/.config/aviary/aviary.toml   # then edit
+```
+
+---
+
+## Quickstart
+
+1. Copy and edit the config:
+
+   ```sh
+   cp aviary.example.toml aviary.toml      # set real `repo` paths
+   ```
+
+   ```toml
+   [[fleets]]
+   name = "frontend"
+   description = "UI refactor"
+
+     [[fleets.agents]]
+     name = "scout"
+     harness = "claude"        # claude | kimi | grok | shell
+     description = "map the component tree"
+     task = "list components importing the old Button"
+     repo = "/path/to/your/repo"
+   ```
+
+2. Run:
+
+   ```sh
+   aviary                       # launch the cockpit
+   aviary --config <path>       # explicit config
+   aviary --dry-run             # headless: spawn, capture, report, exit (no TTY)
+   ```
+
+Each agent gets a worktree at `./.aviary/worktrees/<name>` on branch `aviary/<name>`.
+
+---
+
+## Keys
+
+**Sidebar** (default — fleet list + focused preview):
+
+| Key | Action |
+|-----|--------|
+| `↑↓` | move focus |
+| `Space` | select / deselect agent |
+| `a` | select / deselect the whole fleet |
+| `n` | new group from the selected agents |
+| `Enter` | open the grid |
+| `b` | broadcast a line to the selected agents |
+| `c` | show the focused agent's change log |
+| `Esc` | clear change log / clear selection |
+| `Ctrl+Q` | quit |
+
+**Grid** (tiles of the selected agents) — two sub-modes:
+
+| Key | Action |
+|-----|--------|
+| `↑↓←→` / `1-9` | move the active pane (spatial) |
+| `Enter` / `i` | **drive** the active pane (keys go to the agent) |
+| `Esc` | stop driving → back to navigation, or back to the sidebar |
+| `b` | broadcast |
+| `Ctrl+Q` | quit |
+
+While **driving**, every key (incl. `Tab`, arrows) goes to the agent; `Esc` returns to
+navigation; `Ctrl+Q` always quits.
+
+---
+
+## `aviary plan` — let claude split the work
+
+```sh
+aviary plan "add input validation to every API handler" [--repo P] [--harness claude]
+aviary plan "..." --dry-plan            # print the decomposition, don't spawn
+aviary plan --from tasks.json           # skip claude, load tasks from a file
+```
+
+Claude (headless) breaks the work into 2–6 **independent** sub-tasks; aviary spawns one
+agent per task (own worktree + pane, description = what it does) and opens straight into a
+tile-per-task grid. Navigate the panes to see each one work.
+
+---
+
+## `aviary ctl` — the control bus
+
+A running cockpit tails `./.aviary/control.jsonl` and applies commands **live**.
+`aviary ctl` is the writer — call it from another shell, a script, or an agent:
+
+```sh
+aviary ctl spawn  --name helper --harness claude --task "..." --desc "..." [--fleet F] [--repo R]
+aviary ctl send   --to alpha --text "git status"          # type a line into one agent
+aviary ctl broadcast (--to a,b | --all) --text "rebase onto main"
+aviary ctl note   --name alpha --desc "refactoring auth"  # update the pane's label
+aviary ctl state  --name alpha --state running|idle|done|error   # self-report → triage
+aviary ctl kill   --name beta
+```
+
+Because `send`/`broadcast` route into target panes, **agents coordinate through aviary**:
+a worker that can run shell calls `aviary ctl send --to <teammate>` to message another agent,
+or `note`/`state` to report progress. That is the fleet bus.
+
+---
+
+## The `aviary-dev` skill (Claude Code)
+
+`~/.claude/skills/aviary-dev/SKILL.md` turns the above into a one-command parallel-dev loop.
+Invoke with **"aviary dev"** or **`/aviary-dev`** and give it a task. Claude Code acts as the
+**orchestrator** (it does not sit inside the TUI):
+
+1. **Decompose** the task into disjoint sub-tasks → `tasks.json`.
+2. **Launch** the cockpit in a separate tmux window: `aviary plan --from tasks.json`
+   (the human watches the panes).
+3. **Coordinate** via `aviary ctl` (spawn / send / broadcast / note).
+4. **Verify** from each worktree (`git -C .aviary/worktrees/<name> diff --stat`).
+5. **Merge** the `aviary/<name>` branches back one at a time, running tests between.
+
+Roles: **Claude Code = conductor · aviary = watchable cockpit + process manager ·
+`ctl` = bus · worker agents = the coders.**
+
+---
+
+## Design
+
+Two-channel model (ADR-001):
+
+- **Watch channel = PTY** — `tui-term` renders each agent's screen via a `vt100` parser.
+  For the human to watch/drive live; small render glitches are tolerable.
+- **Control channel = structured** — state, routing, and audit come from explicit signals
+  (heuristics now: exit code + output-silence stall; structured `--output-format json`
+  planned for v0.4), never from scraping the screen.
+
+Module map:
+
+| Module | Responsibility |
+|--------|----------------|
+| `config` | parse `aviary.toml` (fleets + legacy flat) |
+| `harness` | per-harness launch quirks (claude/grok/kimi/shell) |
+| `worktree` | `git worktree add -B` per agent (ADR-002: pool deferred) |
+| `pty` | `PtySession`: spawn, vt100 capture, resize, activity/exit tracking, `Drop`-kill |
+| `state` | `AgentState` (Running/Idle/Finished/Error) + triage rank |
+| `keys` | crossterm key → PTY byte encoding |
+| `grid` | pure grid geometry (tiling + spatial neighbour) |
+| `app` | fleet state, selection, view mode, live `ctl` apply |
+| `ui` | sidebar + grid + triage banner + change log |
+| `planner` | claude decomposition for `aviary plan` |
+| `control` | the `.aviary/control.jsonl` bus (`ctl` writer + tail reader) |
+
+Decisions: `docs/decisions/adr-001..003`. Background: `docs/00-PRD.md`,
+`docs/01-risk-research.md`, `docs/02-competitive.md`. Per-milestone notes: `docs/03..08`.
+
+Locked stack: Rust · ratatui 0.30 · tui-term 0.3 · portable-pty 0.9 · vt100 0.16 ·
+crossterm 0.29 · serde / toml / serde_json.
+
+---
+
+## Roadmap
+
+- **v0.3 — process hygiene**: auto kill-tree, daemonless cwd-scan, `aviary clean`.
+- **v0.4 — accurate state**: structured control channel (`claude --output-format
+  stream-json`, `kimi acp`), a real `trait Harness`, precise WaitingInput vs Stuck.
+- **v1+**: warm worktree pool, persisted plans, deeper autonomous coordination.
+
+---
+
+## Development
+
+```sh
+cargo build              # lib + `aviary` + `aviary-spike`
+cargo test               # unit tests (grid nav, state derive, planner, control)
+cargo clippy --all-targets
+aviary --dry-run         # headless smoke test of the launch path
+aviary-spike claude      # the standalone v0.0 render spike (single agent)
+```
+
+Personal-use scope discipline: if a feature is "might use it", it does not go in v0.
