@@ -10,7 +10,7 @@
 - [x] **พบ: worktree leak** — `.aviary/worktrees/{alpha,beta,gamma,delta}` ค้างหลังปิด (Drop ฆ่า process แต่ไม่ลบ worktree) → ยืนยัน need `aviary clean` (v0.3)
 - [x] **พบ: stale branch cruft** — `aviary/{agent01-08,ui-*,api-*,w1,w2}` ค้างจาก session เก่า (0 commits ahead) → `aviary clean` ควรเก็บ (ลบหมดแล้ว 2026-06-13)
 - [x] **kill-tree process-group kill** — fixture: agent harness = script ที่ `sleep 600 &` (grandchild) แล้ว block; `aviary --dry-run 4` → หลัง Drop/terminate_tree ทั้ง child + grandchild ตาย (`killpg` ยิง pgid==childpid). พิสูจน์ orphan-risk แก้แล้ว โดยไม่ต้อง TTY
-- [x] **aviary clean orphan-scan** — `--dry-run` รายงานถูก, แก้ false-positive (sysinfo cwd บน macOS รายงาน dir ที่ลบแล้ว → เกือบฆ่า MCP servers); 3 guards: cwd exist + อยู่ใน worktree ที่ลบ + opt-in `--kill-orphans`
+- [x] **aviary clean orphan-kill (PID registry)** — verified ของจริง: spawn fleet → registry จด 4 pid → `aviary clean` ลบ 4 worktree+branch สำเร็จ ขณะที่ MCP servers (oracle-v2 5841, chroma 7256) **รอด** (ไม่อยู่ใน registry → `[skip] NOT aviary-spawned`). lsof ยืนยันว่า MCP cwd อยู่ใน worktree จริง → ฉะนั้น cwd-guess เดิมไม่ปลอดภัย, ต้องใช้ registry (`src/registry.rs`)
 
 ## B. Visual — ต้องรันเองบน TTY จริง
 

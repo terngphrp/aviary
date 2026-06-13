@@ -53,7 +53,8 @@
 - [x] **daemonless cwd-scan** (`sysinfo`) — `aviary clean` หา process ใน worktree ก่อนลบ (`clean.rs`)
 - [x] graceful (SIGTERM รอ ~500ms) แล้ว force SIGKILL; Drop guard ยังเป็น backstop
 - [x] `aviary clean` — เก็บ worktree ค้าง + (opt-in `--kill-orphans`) ฆ่า orphan
-      ⚠ orphan-kill มี 3 guards กัน false-positive (sysinfo cwd บน macOS ไม่น่าเชื่อ — เคยจะฆ่า MCP servers): cwd ต้อง exist + อยู่ใน worktree ที่กำลังลบ + ต้อง `--kill-orphans`
+      orphan-kill ใช้ **PID registry** (`.aviary/agents.jsonl` — cockpit จด pid ที่ spawn ทุกตัวที่ `spawn_into_fleet`) ไม่ใช่เดาจาก cwd. ฆ่าเฉพาะ pid ที่ (a) อยู่ใน registry + (b) worktree กำลังลบ + (c) cwd ปัจจุบันยังยืนยัน (กัน pid-reuse) + `--kill-orphans`. process ที่ไม่อยู่ใน registry (เช่น MCP server) report แล้วปล่อยไว้
+      เหตุ: เดิมเดาจาก cwd → lsof ยืนยันว่า MCP (oracle-v2/chroma) cwd อยู่ใน worktree จริง → bare-cwd kill จะฆ่ามัน (`src/registry.rs`)
 - [x] **verify เชิงฟังก์ชัน (headless)** — kill-tree ฆ่าทั้ง process-group จริง: agent spawn grandchild (backgrounded sleep) → หลัง aviary kill ทั้งลูก+หลานตาย (killpg ถึง pgid==childpid) → see `09-verification-runbook.md` §A
 - [ ] **TTY pass (human)** — render/keys/resize, triage banner, `c` change-log, grid spatial nav, bus-log panel, persist-on-exit, claude/grok ตัวจริง spawn node/python แล้ว Ctrl+Q ไม่เหลือ orphan
 
