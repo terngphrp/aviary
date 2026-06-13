@@ -1,9 +1,12 @@
 //! Application state: fleets of agents, focus, multi-select, view mode.
 
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
 };
+
+/// How many recent bus commands the in-memory log keeps for the UI panel.
+const BUS_LOG_CAP: usize = 50;
 
 use crate::{
     config::{AgentConfig, Config, FleetConfig},
@@ -85,6 +88,9 @@ pub struct App {
     pub changelog: Option<(usize, String)>,
     /// Transient one-line status (e.g. "saved layout"), cleared on the next key.
     pub status: Option<String>,
+    /// In-memory tail of recently applied bus commands, for the UI panel — so the
+    /// renderer never touches the filesystem on the hot path.
+    pub bus: VecDeque<Command>,
     /// Project root (where .aviary/ lives) — for live spawns.
     base: PathBuf,
     /// Repo used for live `ctl spawn` when none is given.
@@ -116,6 +122,7 @@ impl App {
             naming: None,
             changelog: None,
             status: None,
+            bus: VecDeque::new(),
             base: base.to_path_buf(),
             default_repo,
             spawn_size: (spawn_cols, spawn_rows),
@@ -186,6 +193,11 @@ impl App {
 
     /// Apply one control-channel command live.
     pub fn apply(&mut self, cmd: Command) {
+        // Record every applied command for the bus-log panel (newest last).
+        self.bus.push_back(cmd.clone());
+        if self.bus.len() > BUS_LOG_CAP {
+            self.bus.pop_front();
+        }
         match cmd {
             Command::Spawn {
                 name,
@@ -251,7 +263,8 @@ impl App {
             }
             Command::Kill { name } => {
                 if let Some(i) = self.find_agent(&name) {
-                    self.agents[i].session.kill();
+                    // Non-blocking: don't freeze the TUI on the grace period.
+                    self.agents[i].session.kill_nonblocking();
                     self.agents[i].dead = true;
                     for f in &mut self.fleets {
                         f.members.retain(|&m| m != i);

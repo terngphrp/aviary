@@ -61,8 +61,8 @@
 ## Follow-ups จาก code review (2026-06-13) — ไม่บล็อก แต่ควรเก็บ
 - [x] `forget_worktrees` ลบ registry เฉพาะ worktree ที่ลบสำเร็จจริง (กัน registry corruption ตอน partial fail)
 - [x] `kill_targets_now` SIGKILL probe ทั้ง group (killpg signal None) ไม่ใช่แค่ leader (กันหลานรอด)
-- [ ] **HIGH** `terminate_tree` block TUI event loop ได้ถึง 4s (kill บน main thread) → ย้ายไป background thread หรือลด grace สำหรับ interactive kill (`pty.rs`/`app.rs`)
-- [ ] **HIGH** `render_buslog` อ่านไฟล์ทุก frame + ใช้ `current_dir()` (ผิด dir ถ้า cwd เปลี่ยน) → ส่ง `&App`/base accessor + throttle (`ui.rs`)
+- [x] **HIGH** live `ctl kill` ไม่ block TUI แล้ว — `kill_nonblocking` SIGTERM ทันที + detached thread SIGKILL หลัง grace (`pty.rs`/`app.rs`); Drop ยังเป็น blocking backstop ตอน exit (verified: alpha หายทันที, escalation ฆ่าจริง)
+- [x] **HIGH** `render_buslog` อ่านจาก in-memory ring (`App.bus`, push ใน `apply`) ไม่แตะ filesystem บน render path แล้ว — ตัด `current_dir()` ออก (verified: panel โชว์ note/send/state/kill)
 - [ ] **MED** `save_layout` เขียน `CWD/aviary.toml` เสมอ ไม่ใช่ path ที่โหลดมา (ถ้าโหลดจาก `~/.config`) → เก็บ resolved config path ใน App
 - [ ] **MED** clean grace 500ms vs pty 4s ไม่ตรงกัน → config/comment
 - [ ] **MED** `terminate_tree` ถูกเรียกซ้ำตอน kill()+Drop → เพิ่ม `terminated: bool` short-circuit (`pty.rs`)

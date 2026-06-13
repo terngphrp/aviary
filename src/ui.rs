@@ -88,7 +88,7 @@ pub fn render(f: &mut Frame, app: &App) {
             let (list, buslog) = buslog_split(list);
             render_sidebar(f, app, list);
             if let Some(buslog) = buslog {
-                render_buslog(f, buslog);
+                render_buslog(f, app, buslog);
             }
             render_preview(f, app, preview);
         }
@@ -212,16 +212,15 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
 }
 
 /// A calm, glanceable tail of recent bus traffic (spawn/send/cast/note/state/kill).
-fn render_buslog(f: &mut Frame, area: Rect) {
+fn render_buslog(f: &mut Frame, app: &App, area: Rect) {
     let block = Block::default().borders(Borders::ALL).title(Span::styled(
         " bus ",
         Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
     ));
-    // The cockpit runs from the project root (base), same as `ControlTail`.
-    let base = std::env::current_dir().unwrap_or_default();
     let rows = (area.height.saturating_sub(2) as usize).max(1);
     let width = area.width.saturating_sub(2) as usize;
-    let events = crate::control::read_recent(&base, rows);
+    // Read from the in-memory tail — no filesystem access on the render path.
+    let events: Vec<&Command> = app.bus.iter().rev().take(rows).rev().collect();
 
     if events.is_empty() {
         f.render_widget(
@@ -233,7 +232,7 @@ fn render_buslog(f: &mut Frame, area: Rect) {
         return;
     }
 
-    let items: Vec<ListItem> = events.iter().map(|c| buslog_item(c, width)).collect();
+    let items: Vec<ListItem> = events.iter().map(|&c| buslog_item(c, width)).collect();
     f.render_widget(List::new(items).block(block), area);
 }
 

@@ -206,6 +206,33 @@ impl PtySession {
         self.terminate_tree();
     }
 
+    /// Non-blocking kill for the live path (e.g. `ctl kill` applied on the TUI
+    /// event-loop thread): SIGTERM the group now, then escalate to SIGKILL after
+    /// the grace period on a detached thread so the UI never freezes. The child
+    /// is reaped by `Drop`'s `terminate_tree` backstop when the app exits.
+    #[cfg(unix)]
+    pub fn kill_nonblocking(&self) {
+        use nix::sys::signal::{killpg, Signal};
+        use nix::unistd::Pid;
+
+        let Some(pid) = self.pid.filter(|&p| p > 1) else {
+            return;
+        };
+        let raw = pid as i32;
+        let _ = killpg(Pid::from_raw(raw), Signal::SIGTERM);
+        let grace = SHUTDOWN_GRACE;
+        std::thread::spawn(move || {
+            std::thread::sleep(grace);
+            // ESRCH if the group already exited — harmless.
+            let _ = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+        });
+    }
+
+    #[cfg(not(unix))]
+    pub fn kill_nonblocking(&self) {
+        // No portable group-signal; Drop's terminate_tree handles teardown.
+    }
+
     /// Gracefully tear down the whole process tree the agent spawned.
     ///
     /// portable-pty puts the child in its own session (setsid in pre_exec), so
