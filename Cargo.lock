@@ -59,6 +59,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "crossterm",
+ "nix 0.29.0",
  "portable-pty",
  "ratatui",
  "serde",
