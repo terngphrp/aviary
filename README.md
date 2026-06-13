@@ -39,13 +39,22 @@ supervision** (triage / stall / tiered alerts), and **deep per-agent audit** (ch
   more = √-grid. Spatial pane navigation (arrows move geometrically).
 - **Multi-select + broadcast** — tick agents across fleets, send one command to all of them.
 - **Triage (the wedge)** — a `⚠ N need you` banner, most urgent first; tiered calm coloring
-  (error/idle pop, running stays quiet); stall detection from output silence.
+  (error/idle pop, running stays quiet).
+- **Accurate state for claude** — each claude agent self-reports via injected lifecycle
+  hooks (`Stop`/`Notification` → "needs you", `SessionStart`/`UserPromptSubmit` → running)
+  onto the bus, so triage is exact, not a 45s-silence guess. grok/kimi fall back to the
+  silence heuristic (they expose no hooks). Process exit always yields done/error.
 - **Per-agent change log** — `git status` + `diff --stat` for each worktree, no manual `git`.
+- **Save layout** — `w` writes the current fleets/grouping back to `aviary.toml`.
 - **`aviary plan "<work>"`** — claude decomposes the work into independent sub-tasks and
   aviary opens one pane per task.
 - **`aviary ctl …`** — a control bus: any process (or agent) can spawn/send/broadcast/
   note/kill live. Agents message each other through it.
-- **Process hygiene** — children are killed on exit (a `Drop` guard); worktrees are isolated.
+- **Process hygiene** — agents are killed by **process group** on close (SIGTERM → SIGKILL,
+  `nix::killpg`), so subprocess trees don't orphan; a `Drop` guard is the backstop.
+- **`aviary clean`** — reap stale worktrees and (opt-in `--kill-orphans`) kill leftover
+  agents, identified by a spawn registry (`.aviary/agents.jsonl`) — never an unrelated
+  process that merely shares a cwd.
 
 ---
 
@@ -146,6 +155,7 @@ Each agent gets a worktree at `./.aviary/worktrees/<name>` on branch `aviary/<na
 | `Space` | select / deselect agent |
 | `a` | select / deselect the whole fleet |
 | `n` | new group from the selected agents |
+| `w` | save the current fleet/grouping back to `aviary.toml` |
 | `Enter` | open the grid |
 | `b` | broadcast a line to the selected agents |
 | `c` | show the focused agent's change log |
@@ -255,9 +265,15 @@ crossterm 0.29 · serde / toml / serde_json.
 
 ## Roadmap
 
-- **v0.3 — process hygiene**: auto kill-tree, daemonless cwd-scan, `aviary clean`.
-- **v0.4 — accurate state**: structured control channel (`claude --output-format
-  stream-json`, `kimi acp`), a real `trait Harness`, precise WaitingInput vs Stuck.
+Shipped through v0.4:
+- **v0.3 — process hygiene** ✅: process-group kill-tree, registry-based `aviary clean`.
+- **v0.4 — accurate state** ✅: claude reports state via lifecycle **hooks → bus** (chosen
+  over headless `stream-json` to keep the interactive PTY; see `docs/decisions/adr-004`).
+
+Still open:
+- **grok/kimi accurate state** — they expose no hooks, so this needs an opt-in headless
+  mode (loses their live UI); deferred until needed.
+- **`trait Harness`** — deferred until a second structured channel exists to generalize from.
 - **v1+**: warm worktree pool, persisted plans, deeper autonomous coordination.
 
 ---

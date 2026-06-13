@@ -1,6 +1,10 @@
 # ADR-001: Two-channel rendering — structured control + PTY watch
 
-**Status:** Accepted (2026-06-13, after risk research closed Tier 1/2/5)
+**Status:** Accepted (2026-06-13, after risk research closed Tier 1/2/5).
+**Superseded in part by [ADR-004](adr-004-state-via-hooks.md):** the control channel is
+Claude lifecycle *hooks*, not headless `stream-json` — a single claude process can't be
+both an interactive PTY and a headless emitter. The two-channel *intent* (trusted signal,
+no screen-scraping) stands.
 
 ## Context
 Agents (Claude/Kimi/Grok/Codex) เป็น full-screen TUI (alt-screen, true-color, mouse).
