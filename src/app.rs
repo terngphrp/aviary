@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    config::{AgentConfig, Config},
+    config::{AgentConfig, Config, FleetConfig},
     control::Command,
     harness,
     pty::PtySession,
@@ -18,6 +18,11 @@ pub struct AgentRuntime {
     pub name: String,
     pub harness: String,
     pub description: Option<String>,
+    /// Source repo the worktree was cut from — kept so the layout can be saved
+    /// back to a re-launchable aviary.toml (the worktree path alone isn't enough).
+    pub repo: String,
+    /// Task/prompt this agent launched with, preserved for the same reason.
+    pub task: Option<String>,
     pub fleet: usize,
     pub worktree: PathBuf,
     pub session: PtySession,
@@ -78,6 +83,8 @@ pub struct App {
     pub naming: Option<String>,
     /// `Some((agent_idx, text))` while showing a change log instead of the preview.
     pub changelog: Option<(usize, String)>,
+    /// Transient one-line status (e.g. "saved layout"), cleared on the next key.
+    pub status: Option<String>,
     /// Project root (where .aviary/ lives) — for live spawns.
     base: PathBuf,
     /// Repo used for live `ctl spawn` when none is given.
@@ -108,6 +115,7 @@ impl App {
             broadcast: None,
             naming: None,
             changelog: None,
+            status: None,
             base: base.to_path_buf(),
             default_repo,
             spawn_size: (spawn_cols, spawn_rows),
@@ -156,6 +164,8 @@ impl App {
             name: a.name.clone(),
             harness: a.harness.clone(),
             description: a.description.clone(),
+            repo: a.repo.clone(),
+            task: a.task.clone(),
             fleet: fi,
             worktree: wt,
             session,
@@ -363,8 +373,8 @@ impl App {
     }
 
     /// Create a new fleet from the selected agents (the "+ group" action).
-    /// Agents move out of their old fleets; empty fleets are dropped. Runtime
-    /// only — not persisted to aviary.toml yet.
+    /// Agents move out of their old fleets; empty fleets are dropped. The new
+    /// grouping lives in memory until you explicitly save it (`w` → `save_layout`).
     pub fn group_selected(&mut self, name: String) {
         let name = name.trim().to_string();
         if self.selected.is_empty() || name.is_empty() {
@@ -387,6 +397,45 @@ impl App {
         self.fleets.retain(|f| !f.members.is_empty());
         self.reindex();
         self.selected.clear();
+    }
+
+    /// Snapshot the current runtime fleets/grouping as a re-launchable `Config`.
+    /// Dead agents and empty fleets are dropped (no point persisting them).
+    pub fn to_config(&self) -> Config {
+        let fleets = self
+            .fleets
+            .iter()
+            .map(|f| FleetConfig {
+                name: f.name.clone(),
+                description: f.description.clone(),
+                agents: f
+                    .members
+                    .iter()
+                    .map(|&i| &self.agents[i])
+                    .filter(|a| !a.dead)
+                    .map(|a| AgentConfig {
+                        name: a.name.clone(),
+                        harness: a.harness.clone(),
+                        description: a.description.clone(),
+                        task: a.task.clone(),
+                        repo: a.repo.clone(),
+                    })
+                    .collect::<Vec<_>>(),
+            })
+            .filter(|f| !f.agents.is_empty())
+            .collect();
+        Config { fleets }
+    }
+
+    /// Write the current layout to `<base>/aviary.toml` (the `w` action). Sets a
+    /// transient status either way so the operator gets feedback. Explicit, never
+    /// automatic, so it can't clobber a hand-written config behind your back.
+    pub fn save_layout(&mut self) {
+        let path = self.base.join("aviary.toml");
+        self.status = Some(match self.to_config().save(&path) {
+            Ok(()) => format!("saved layout → {}", path.display()),
+            Err(e) => format!("save failed: {e}"),
+        });
     }
 
     fn reindex(&mut self) {

@@ -211,6 +211,9 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         return true;
     }
 
+    // Any keypress dismisses a transient status (e.g. the "saved layout" toast).
+    app.status = None;
+
     // Naming a new group.
     if let Some(buf) = app.naming.as_mut() {
         match key.code {
@@ -254,6 +257,7 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             KeyCode::Char(' ') => app.toggle_select(),
             KeyCode::Char('a') => app.select_focused_fleet(),
             KeyCode::Char('n') => app.naming = Some(String::new()),
+            KeyCode::Char('w') => app.save_layout(),
             KeyCode::Char('c') => app.toggle_changelog(),
             KeyCode::Enter => app.enter_grid(),
             KeyCode::Char('b') => app.broadcast = Some(String::new()),

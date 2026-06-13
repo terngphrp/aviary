@@ -379,6 +379,18 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
     let key = |k: &str| Span::styled(format!(" {k} "), Style::default().fg(Color::Black).bg(Color::Cyan));
     let dim = |s: &str| Span::styled(s.to_string(), Style::default().fg(Color::DarkGray));
 
+    // A transient toast (e.g. "saved layout") takes over the line when present.
+    if let Some(msg) = app.status.as_deref() {
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!(" {msg}"),
+                Style::default().fg(Color::Green),
+            ))),
+            area,
+        );
+        return;
+    }
+
     let line = if app.naming.is_some() {
         Line::from(vec![key("Enter"), dim(" create group  "), key("Esc"), dim(" cancel")])
     } else if app.broadcast.is_some() {
@@ -399,6 +411,8 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
                 dim(" fleet  "),
                 key("n"),
                 dim(" +group  "),
+                key("w"),
+                dim(" save  "),
                 key("Enter"),
                 dim(" grid  "),
                 key("b"),
