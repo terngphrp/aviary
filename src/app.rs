@@ -53,8 +53,12 @@ pub struct App {
     pub view: View,
     /// Active pane position within the current grid set.
     pub grid_focus: usize,
+    /// In Grid view: false = NAV (switch panes), true = DRIVE (keys → agent).
+    pub grid_drive: bool,
     /// `Some(buffer)` while composing a broadcast line.
     pub broadcast: Option<String>,
+    /// `Some(buffer)` while naming a new fleet (group) from the selection.
+    pub naming: Option<String>,
 }
 
 impl App {
@@ -104,8 +108,14 @@ impl App {
             selected: HashSet::new(),
             view: View::Sidebar,
             grid_focus: 0,
+            grid_drive: false,
             broadcast: None,
+            naming: None,
         })
+    }
+
+    pub fn input_active(&self) -> bool {
+        self.broadcast.is_some() || self.naming.is_some()
     }
 
     fn display_pos(&self) -> usize {
@@ -169,6 +179,59 @@ impl App {
     pub fn enter_grid(&mut self) {
         self.view = View::Grid;
         self.grid_focus = 0;
+        self.grid_drive = false; // start in NAV so any pane is reachable
+    }
+
+    pub fn grid_select(&mut self, pane: usize) {
+        let n = self.grid_set().len();
+        if pane < n {
+            self.grid_focus = pane;
+        }
+    }
+
+    /// Create a new fleet from the selected agents (the "+ group" action).
+    /// Agents move out of their old fleets; empty fleets are dropped. Runtime
+    /// only — not persisted to aviary.toml yet.
+    pub fn group_selected(&mut self, name: String) {
+        let name = name.trim().to_string();
+        if self.selected.is_empty() || name.is_empty() {
+            return;
+        }
+        let members: Vec<usize> = self
+            .display
+            .iter()
+            .copied()
+            .filter(|i| self.selected.contains(i))
+            .collect();
+        for f in &mut self.fleets {
+            f.members.retain(|i| !self.selected.contains(i));
+        }
+        self.fleets.push(Fleet {
+            name,
+            description: None,
+            members,
+        });
+        self.fleets.retain(|f| !f.members.is_empty());
+        self.reindex();
+        self.selected.clear();
+    }
+
+    fn reindex(&mut self) {
+        for (fi, f) in self.fleets.iter().enumerate() {
+            for &m in &f.members {
+                self.agents[m].fleet = fi;
+            }
+        }
+        self.display = self
+            .fleets
+            .iter()
+            .flat_map(|f| f.members.iter().copied())
+            .collect();
+        if !self.display.contains(&self.focused) {
+            if let Some(&first) = self.display.first() {
+                self.focused = first;
+            }
+        }
     }
 
     /// The agent index of the active grid pane.

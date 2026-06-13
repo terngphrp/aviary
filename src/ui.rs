@@ -81,7 +81,7 @@ pub fn grid_rects(area: Rect, n: usize) -> Vec<Rect> {
 }
 
 pub fn render(f: &mut Frame, app: &App) {
-    let (body, input, status) = chrome(f.area(), app.broadcast.is_some());
+    let (body, input, status) = chrome(f.area(), app.input_active());
 
     match app.view {
         View::Sidebar => {
@@ -92,8 +92,12 @@ pub fn render(f: &mut Frame, app: &App) {
         View::Grid => render_grid(f, app, body),
     }
 
-    if let (Some(rect), Some(buf)) = (input, app.broadcast.as_ref()) {
-        render_broadcast_input(f, app, rect, buf);
+    if let Some(rect) = input {
+        if let Some(buf) = app.naming.as_ref() {
+            render_naming_input(f, rect, buf);
+        } else if let Some(buf) = app.broadcast.as_ref() {
+            render_broadcast_input(f, app, rect, buf);
+        }
     }
     render_status(f, app, status);
 }
@@ -109,19 +113,23 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
     let mut items: Vec<ListItem> = Vec::new();
     let mut focused_row = 0usize;
 
+    // A lone auto-generated "default" fleet (legacy flat config) gets no header.
+    let hide_headers = app.fleets.len() == 1 && app.fleets[0].name == "default";
+
     for fleet in &app.fleets {
-        // Fleet header.
-        let mut header = vec![Span::styled(
-            format!("▸ {}", fleet.name),
-            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-        )];
-        if let Some(d) = &fleet.description {
-            header.push(Span::styled(
-                format!("  {d}"),
-                Style::default().fg(Color::DarkGray),
-            ));
+        if !hide_headers {
+            let mut header = vec![Span::styled(
+                format!("▸ {}", fleet.name),
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            )];
+            if let Some(d) = &fleet.description {
+                header.push(Span::styled(
+                    format!("  {d}"),
+                    Style::default().fg(Color::DarkGray),
+                ));
+            }
+            items.push(ListItem::new(Line::from(header)));
         }
-        items.push(ListItem::new(Line::from(header)));
 
         for &idx in &fleet.members {
             if idx == app.focused {
@@ -175,25 +183,30 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
     f.render_stateful_widget(list, area, &mut state);
 }
 
-fn pane_block(app: &App, idx: usize, active: bool) -> Block<'static> {
+fn pane_block(app: &App, idx: usize, active: bool, driving: bool) -> Block<'static> {
     let a = &app.agents[idx];
     let mark = if app.selected.contains(&idx) { "◼ " } else { "" };
-    let title = format!(" {mark}{} · {} · {} ", a.name, a.harness, a.status());
-    let border = if active { Color::Cyan } else { Color::DarkGray };
+    let drive = if active && driving { "▶ " } else { "" };
+    let title = format!(" {drive}{mark}{} · {} · {} ", a.name, a.harness, a.status());
+    let border = match (active, driving) {
+        (true, true) => Color::Green,
+        (true, false) => Color::Cyan,
+        _ => Color::DarkGray,
+    };
     Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border))
         .title(Span::styled(
             title,
             Style::default()
-                .fg(if active { Color::Cyan } else { Color::Gray })
+                .fg(if active { border } else { Color::Gray })
                 .add_modifier(Modifier::BOLD),
         ))
 }
 
 fn render_preview(f: &mut Frame, app: &App, area: Rect) {
     if let Some(&idx) = app.grid_set().first() {
-        let block = pane_block(app, idx, true);
+        let block = pane_block(app, idx, true, false);
         app.agents[idx]
             .session
             .with_screen(|s| f.render_widget(PseudoTerminal::new(s).block(block), area));
@@ -210,11 +223,24 @@ fn render_grid(f: &mut Frame, app: &App, body: Rect) {
     let rects = grid_rects(body, set.len());
     let active = app.grid_focus.min(set.len().saturating_sub(1));
     for (pane, (&rect, &idx)) in rects.iter().zip(&set).enumerate() {
-        let block = pane_block(app, idx, pane == active);
+        let block = pane_block(app, idx, pane == active, app.grid_drive);
         app.agents[idx]
             .session
             .with_screen(|s| f.render_widget(PseudoTerminal::new(s).block(block), rect));
     }
+}
+
+fn render_naming_input(f: &mut Frame, area: Rect, buf: &str) {
+    let line = Line::from(vec![
+        Span::styled(
+            " new group ",
+            Style::default().fg(Color::Black).bg(Color::Green),
+        ),
+        Span::raw(" "),
+        Span::styled(buf.to_string(), Style::default().fg(Color::White)),
+        Span::styled("▏", Style::default().fg(Color::Cyan)),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
 }
 
 fn render_broadcast_input(f: &mut Frame, app: &App, area: Rect, buf: &str) {
@@ -235,37 +261,49 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
     let key = |k: &str| Span::styled(format!(" {k} "), Style::default().fg(Color::Black).bg(Color::Cyan));
     let dim = |s: &str| Span::styled(s.to_string(), Style::default().fg(Color::DarkGray));
 
-    let line = if app.broadcast.is_some() {
+    let line = if app.naming.is_some() {
+        Line::from(vec![key("Enter"), dim(" create group  "), key("Esc"), dim(" cancel")])
+    } else if app.broadcast.is_some() {
         Line::from(vec![
             key("Enter"),
-            dim(" send  "),
+            dim(" send to selected  "),
             key("Esc"),
             dim(" cancel"),
         ])
     } else {
         match app.view {
             View::Sidebar => Line::from(vec![
-                key("↑↓/Tab"),
+                key("↑↓"),
                 dim(" focus  "),
                 key("Space"),
                 dim(" select  "),
-                key("f"),
+                key("a"),
                 dim(" fleet  "),
-                key("g"),
+                key("n"),
+                dim(" +group  "),
+                key("Enter"),
                 dim(" grid  "),
                 key("b"),
                 dim(" broadcast  "),
+                key("q"),
+                dim(" quit"),
+            ]),
+            View::Grid if app.grid_drive => Line::from(vec![
+                key("Esc"),
+                dim(" stop driving  "),
+                dim("(keys → agent)  "),
                 key("Ctrl+Q"),
                 dim(" quit"),
             ]),
             View::Grid => Line::from(vec![
-                key("Tab"),
+                key("↑↓←→/1-9"),
                 dim(" pane  "),
-                key("Ctrl+B"),
-                dim(" back  "),
-                key("Ctrl+Q"),
-                dim(" quit  "),
-                dim("(keys → agent)"),
+                key("Enter"),
+                dim(" drive  "),
+                key("b"),
+                dim(" broadcast  "),
+                key("q/Esc"),
+                dim(" back"),
             ]),
         }
     };

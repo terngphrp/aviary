@@ -135,7 +135,7 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal, cfg: &Config) -> aviary::Res
 /// Resize the PTYs that are currently shown to match their rendered panes.
 fn sync_sizes(app: &mut App, size: ratatui::layout::Size) {
     let area = Rect::new(0, 0, size.width, size.height);
-    let (body, _, _) = ui::chrome(area, app.broadcast.is_some());
+    let (body, _, _) = ui::chrome(area, app.input_active());
     match app.view {
         View::Sidebar => {
             let (_, preview) = ui::sidebar_split(body);
@@ -158,11 +158,30 @@ fn sync_sizes(app: &mut App, size: ratatui::layout::Size) {
 fn handle_key(app: &mut App, key: KeyEvent) -> bool {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
 
+    // Global safety quit (works everywhere, incl. while driving an agent).
     if ctrl && key.code == KeyCode::Char('q') {
         return true;
     }
 
-    // Broadcast input sub-mode swallows everything else.
+    // Naming a new group.
+    if let Some(buf) = app.naming.as_mut() {
+        match key.code {
+            KeyCode::Esc => app.naming = None,
+            KeyCode::Enter => {
+                let name = buf.clone();
+                app.naming = None;
+                app.group_selected(name);
+            }
+            KeyCode::Backspace => {
+                buf.pop();
+            }
+            KeyCode::Char(c) if !ctrl => buf.push(c),
+            _ => {}
+        }
+        return false;
+    }
+
+    // Composing a broadcast line.
     if let Some(buf) = app.broadcast.as_mut() {
         match key.code {
             KeyCode::Esc => app.broadcast = None,
@@ -182,26 +201,38 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
 
     match app.view {
         View::Sidebar => match key.code {
-            KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => app.focus_next(),
-            KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.focus_prev(),
+            KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => app.focus_next(),
+            KeyCode::Up | KeyCode::BackTab | KeyCode::Char('k') => app.focus_prev(),
             KeyCode::Char(' ') => app.toggle_select(),
-            KeyCode::Char('f') => app.select_focused_fleet(),
-            KeyCode::Char('g') | KeyCode::Enter => app.enter_grid(),
+            KeyCode::Char('a') => app.select_focused_fleet(),
+            KeyCode::Char('n') => app.naming = Some(String::new()),
+            KeyCode::Enter => app.enter_grid(),
             KeyCode::Char('b') => app.broadcast = Some(String::new()),
             KeyCode::Esc => app.clear_selection(),
+            KeyCode::Char('q') => return true,
             _ => {}
         },
-        View::Grid => {
-            if ctrl && key.code == KeyCode::Char('b') {
-                app.view = View::Sidebar;
-            } else if ctrl && key.code == KeyCode::Char('o') {
-                app.grid_cycle(true);
-            } else if let Some(idx) = app.grid_active_agent() {
-                if let Some(bytes) = encode_key(key.code, key.modifiers) {
-                    app.send_to(idx, bytes);
+        View::Grid if app.grid_drive => match key.code {
+            KeyCode::Esc => app.grid_drive = false, // back to NAV
+            _ => {
+                if let Some(idx) = app.grid_active_agent() {
+                    if let Some(bytes) = encode_key(key.code, key.modifiers) {
+                        app.send_to(idx, bytes);
+                    }
                 }
             }
-        }
+        },
+        View::Grid => match key.code {
+            KeyCode::Left | KeyCode::Up | KeyCode::Char('h') | KeyCode::Char('k')
+            | KeyCode::BackTab => app.grid_cycle(false),
+            KeyCode::Right | KeyCode::Down | KeyCode::Char('l') | KeyCode::Char('j')
+            | KeyCode::Tab => app.grid_cycle(true),
+            KeyCode::Char(d @ '1'..='9') => app.grid_select(d as usize - '1' as usize),
+            KeyCode::Enter | KeyCode::Char('i') => app.grid_drive = true,
+            KeyCode::Char('b') => app.broadcast = Some(String::new()),
+            KeyCode::Char('q') | KeyCode::Esc => app.view = View::Sidebar,
+            _ => {}
+        },
     }
     false
 }
