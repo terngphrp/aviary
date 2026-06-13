@@ -70,6 +70,39 @@ mkdir -p ~/.config/aviary && cp aviary.example.toml ~/.config/aviary/aviary.toml
 
 ---
 
+## Prerequisites — the agent CLIs
+
+Aviary does **not** bundle any agent. It launches whatever CLI you name in `harness`
+from your `PATH`, so you install the agents you want to use yourself. Only the ones your
+config references need to be present.
+
+| `harness` | binary on PATH | what it is | install (per vendor) |
+|-----------|----------------|------------|----------------------|
+| `claude`  | `claude` | Anthropic Claude Code | `npm i -g @anthropic-ai/claude-code` |
+| `codex`   | `codex`  | OpenAI Codex CLI | `npm i -g @openai/codex` |
+| `grok`    | `grok`   | xAI Grok CLI | per xAI docs — the binary must be named `grok` |
+| `kimi`    | `kimi`   | Moonshot Kimi CLI | per Moonshot docs — the binary must be named `kimi` |
+| `shell`   | `$SHELL` | a plain interactive shell (control case) | built in |
+| *(any)*   | `<name>` | **any** CLI on your PATH | aviary just runs `<name>` |
+
+Check what you have:
+
+```sh
+which claude grok kimi codex      # whichever you plan to use
+```
+
+Notes:
+
+- **Each agent needs its own auth / API key** set up (per its vendor) before aviary can drive it.
+- **Built-in launch quirks** (`harness.rs`): `claude` → task as prompt arg + `--permission-mode
+  acceptEdits`; `grok` → task as prompt arg + `--always-approve`; `kimi` → launched bare (the task
+  is typed into its box); `shell` → `-i`. **Any other harness name is run bare** — aviary spawns
+  that binary directly (handy for other agent CLIs; task isn't auto-passed for unknown ones yet).
+- **Apple Silicon:** if aviary is launched from an x86_64 process (e.g. a Rosetta tmux server),
+  children inherit x86_64 and arm64-only agents can crash. Launch aviary from a native arm64 shell.
+
+---
+
 ## Quickstart
 
 1. Copy and edit the config:
