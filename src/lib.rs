@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod changelog;
+pub mod clean;
 pub mod config;
 pub mod control;
 pub mod grid;
