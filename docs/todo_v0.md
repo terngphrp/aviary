@@ -77,9 +77,9 @@
       verified: claude จบ turn → Stop hook → triage เด้ง "needs you" ทันที (ไม่รอ 45s)
 - [x] `aviary ctl` resolve control file ผ่าน git common-dir → hook ใน worktree เขียนเข้า .aviary repo หลัก (`main.rs::ctl_base`)
 - [x] `state()` precedence: process exit > hook state > heuristic; "running" ที่เงียบเกิน STALL → idle (กัน hook ที่หาย)
-- [ ] grok/kimi ยังใช้ heuristic (45s) — hooks เป็น claude-specific; ทำ per-harness ทีหลังถ้าคุ้ม
-- [ ] `kimi acp` (ACP/JSON-RPC) — ยังไม่ทำ
-- [ ] `trait Harness { send_task / next_event / get_state }` — **ยัง defer** (ADR-003): channel เดียว (claude hooks) ยังไม่พอ generalize, รอ provider ที่ 2
+- ✅ **accepted limitation**: grok/kimi อยู่บน heuristic (45s) — ตรวจ `grok`/`kimi --help` แล้ว **ทั้งคู่ไม่มี hooks** (มีแค่ headless `--output-format stream-json` / `kimi acp`). hooks→bus จึงเป็น **claude-only โดยธรรมชาติ** ไม่ใช่ "ยังไม่ทำ". จะให้ grok/kimi state แม่นได้ต้อง headless = เสีย interactive UI ซึ่งปฏิเสธไปแล้ว (decision 2026-06-13). คงไว้บน heuristic — ทำงานได้, triage หยาบกว่าเฉพาะ 2 ตัวนี้
+- [ ] (ถ้าอยากได้จริง) headless mode **opt-in ต่อ agent** สำหรับ grok/kimi — render event stream เอง; งานใหญ่, รอจนจำเป็น
+- [ ] `trait Harness` — **ยัง defer** (ADR-003): มี control channel เดียว (claude hooks), provider อื่นไม่มี hooks → ยัง generalize ไม่ได้อย่างซื่อสัตย์
 
 ## เลื่อนไป v1+ (ถ้าใช้จริงแล้วยังอยากได้)
 - worktree pool อุ่น ๆ แบบ treehouse (v0 ใช้ worktree ตรง ๆ พอ)
