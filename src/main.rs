@@ -361,7 +361,7 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
         .iter()
         .map(|t| AgentConfig {
             name: unique_slug(&t.name, &mut used),
-            harness: harness.clone(),
+            harness: t.harness.clone().unwrap_or_else(|| harness.clone()),
             description: Some(t.description.clone()),
             task: Some(t.task.clone()),
             repo: repo.display().to_string(),

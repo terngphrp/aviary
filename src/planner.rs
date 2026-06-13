@@ -10,6 +10,10 @@ pub struct PlannedTask {
     pub name: String,
     pub description: String,
     pub task: String,
+    /// Optional per-task harness override (claude/grok/kimi/shell). When absent,
+    /// `aviary plan` falls back to the global `--harness` (default `claude`).
+    #[serde(default)]
+    pub harness: Option<String>,
 }
 
 const PROMPT: &str = "\
@@ -97,5 +101,16 @@ mod tests {
     fn empty_is_error() {
         assert!(parse_tasks("[]").is_err());
         assert!(parse_tasks("not json").is_err());
+    }
+
+    #[test]
+    fn harness_is_optional_per_task() {
+        let raw = r#"[
+            {"name":"a","description":"da","task":"ta","harness":"shell"},
+            {"name":"b","description":"db","task":"tb"}
+        ]"#;
+        let t = parse_tasks(raw).unwrap();
+        assert_eq!(t[0].harness.as_deref(), Some("shell"));
+        assert_eq!(t[1].harness, None);
     }
 }
