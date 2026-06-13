@@ -54,7 +54,8 @@
 - [x] graceful (SIGTERM รอ ~500ms) แล้ว force SIGKILL; Drop guard ยังเป็น backstop
 - [x] `aviary clean` — เก็บ worktree ค้าง + (opt-in `--kill-orphans`) ฆ่า orphan
       ⚠ orphan-kill มี 3 guards กัน false-positive (sysinfo cwd บน macOS ไม่น่าเชื่อ — เคยจะฆ่า MCP servers): cwd ต้อง exist + อยู่ใน worktree ที่กำลังลบ + ต้อง `--kill-orphans`
-- [ ] **verify เชิงฟังก์ชัน** — kill-tree ฆ่า process-group จริงไหม (เช่น claude ที่ spawn subprocess), บน TTY จริง → `09-verification-runbook.md`
+- [x] **verify เชิงฟังก์ชัน (headless)** — kill-tree ฆ่าทั้ง process-group จริง: agent spawn grandchild (backgrounded sleep) → หลัง aviary kill ทั้งลูก+หลานตาย (killpg ถึง pgid==childpid) → see `09-verification-runbook.md` §A
+- [ ] **TTY pass (human)** — render/keys/resize, triage banner, `c` change-log, grid spatial nav, bus-log panel, persist-on-exit, claude/grok ตัวจริง spawn node/python แล้ว Ctrl+Q ไม่เหลือ orphan
 
 ## v0.4 — Accurate state (ถ้า heuristic ไม่พอ)
 - [ ] control channel จริง: `claude --output-format stream-json` parse event → state แม่น (แทน heuristic stall)

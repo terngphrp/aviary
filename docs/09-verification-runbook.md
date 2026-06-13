@@ -8,7 +8,9 @@
 - [x] `aviary --dry-run 3` → launch 4 agents / 2 fleets เข้า worktree, Drop-kill, exit 0
 - [x] shell harness ไม่มี orphan process หลังปิด (Drop kill ตรงๆ พอ)
 - [x] **พบ: worktree leak** — `.aviary/worktrees/{alpha,beta,gamma,delta}` ค้างหลังปิด (Drop ฆ่า process แต่ไม่ลบ worktree) → ยืนยัน need `aviary clean` (v0.3)
-- [x] **พบ: stale branch cruft** — `aviary/{agent01-08,ui-*,api-*,w1,w2}` ค้างจาก session เก่า (0 commits ahead) → `aviary clean` ควรเก็บ
+- [x] **พบ: stale branch cruft** — `aviary/{agent01-08,ui-*,api-*,w1,w2}` ค้างจาก session เก่า (0 commits ahead) → `aviary clean` ควรเก็บ (ลบหมดแล้ว 2026-06-13)
+- [x] **kill-tree process-group kill** — fixture: agent harness = script ที่ `sleep 600 &` (grandchild) แล้ว block; `aviary --dry-run 4` → หลัง Drop/terminate_tree ทั้ง child + grandchild ตาย (`killpg` ยิง pgid==childpid). พิสูจน์ orphan-risk แก้แล้ว โดยไม่ต้อง TTY
+- [x] **aviary clean orphan-scan** — `--dry-run` รายงานถูก, แก้ false-positive (sysinfo cwd บน macOS รายงาน dir ที่ลบแล้ว → เกือบฆ่า MCP servers); 3 guards: cwd exist + อยู่ใน worktree ที่ลบ + opt-in `--kill-orphans`
 
 ## B. Visual — ต้องรันเองบน TTY จริง
 
