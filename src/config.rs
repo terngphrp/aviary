@@ -1,48 +1,51 @@
 //! `aviary.toml` — fleets of agents, each agent in its own git worktree.
 //!
-//! Two shapes are accepted:
+//! Two shapes are accepted on load:
 //!   - grouped:   [[fleets]] with name/description + nested [[fleets.agents]]
 //!   - flat (legacy): top-level [[agents]] — wrapped into a single "default" fleet
+//!
+//! Save always writes the grouped [[fleets]] shape, so a load->save->load round
+//! trip yields equal data (legacy flat configs come back as the "default" fleet).
 
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct AgentConfig {
     /// Display name + worktree/branch slug (unique across all fleets).
     pub name: String,
     /// Harness binary to launch: claude | kimi | grok | shell.
     pub harness: String,
     /// What this agent is for — shown in the sidebar.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Optional task/prompt handed to the agent on launch.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
     /// Path to the git repo we cut an isolated worktree from.
     pub repo: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct FleetConfig {
     pub name: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentConfig>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 struct RawConfig {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     agents: Vec<AgentConfig>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fleets: Vec<FleetConfig>,
 }
 
 /// Normalized config: always a list of fleets.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub fleets: Vec<FleetConfig>,
 }
@@ -89,5 +92,141 @@ impl Config {
         }
 
         Ok(Config { fleets })
+    }
+
+    /// Serialize the current fleet layout back to `path` as `aviary.toml`.
+    ///
+    /// Writes only the grouped `[[fleets]]` shape (never legacy top-level
+    /// `[[agents]]`), so reloading reproduces exactly this `Config`.
+    pub fn save(&self, path: &Path) -> crate::Result<()> {
+        let raw = RawConfig {
+            agents: Vec::new(),
+            fleets: self.fleets.clone(),
+        };
+        let text =
+            toml::to_string_pretty(&raw).map_err(|e| format!("serialize config: {e}"))?;
+        std::fs::write(path, text).map_err(|e| format!("write {}: {e}", path.display()))?;
+        Ok(())
+    }
+
+    /// Persist a runtime fleet/grouping layout to `path`.
+    ///
+    /// The app layer maps its live `Fleet` + `AgentRuntime` set into
+    /// `FleetConfig`/`AgentConfig` values and calls this on exit so that the
+    /// in-memory grouping (the `n` key, `aviary plan` fleets) survives a restart.
+    pub fn persist(path: &Path, fleets: Vec<FleetConfig>) -> crate::Result<()> {
+        Config { fleets }.save(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "aviary_cfg_test_{}_{}_{}.toml",
+            std::process::id(),
+            name,
+            n
+        ))
+    }
+
+    #[test]
+    fn round_trip_grouped() {
+        let path = tmp("grouped");
+        let text = r#"
+[[fleets]]
+name = "alpha"
+description = "first fleet"
+
+[[fleets.agents]]
+name = "a1"
+harness = "claude"
+repo = "/tmp/repo"
+task = "do the thing"
+
+[[fleets.agents]]
+name = "a2"
+harness = "shell"
+repo = "/tmp/repo"
+
+[[fleets]]
+name = "beta"
+
+[[fleets.agents]]
+name = "b1"
+harness = "grok"
+description = "beta agent"
+repo = "/tmp/repo2"
+"#;
+        std::fs::write(&path, text).unwrap();
+
+        let c1 = Config::load(&path).unwrap();
+        c1.save(&path).unwrap();
+        let c2 = Config::load(&path).unwrap();
+
+        assert_eq!(c1, c2, "load->save->load must round-trip equal");
+        assert_eq!(c1.fleets.len(), 2);
+        assert_eq!(c1.fleets[0].name, "alpha");
+        assert_eq!(c1.fleets[0].agents[0].task.as_deref(), Some("do the thing"));
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn round_trip_legacy_flat() {
+        let path = tmp("flat");
+        let text = r#"
+[[agents]]
+name = "solo"
+harness = "claude"
+repo = "/tmp/repo"
+"#;
+        std::fs::write(&path, text).unwrap();
+
+        let c1 = Config::load(&path).unwrap();
+        // Legacy flat agents are folded into a "default" fleet.
+        assert_eq!(c1.fleets[0].name, "default");
+
+        c1.save(&path).unwrap();
+        let c2 = Config::load(&path).unwrap();
+
+        assert_eq!(c1, c2, "legacy flat config must round-trip via the default fleet");
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn persist_runtime_grouping() {
+        let path = tmp("persist");
+        let fleets = vec![FleetConfig {
+            name: "regrouped".into(),
+            description: Some("created at runtime via the n key".into()),
+            agents: vec![
+                AgentConfig {
+                    name: "x".into(),
+                    harness: "claude".into(),
+                    description: None,
+                    task: None,
+                    repo: "/tmp/r".into(),
+                },
+                AgentConfig {
+                    name: "y".into(),
+                    harness: "shell".into(),
+                    description: Some("helper".into()),
+                    task: Some("watch logs".into()),
+                    repo: "/tmp/r".into(),
+                },
+            ],
+        }];
+
+        Config::persist(&path, fleets.clone()).unwrap();
+        let loaded = Config::load(&path).unwrap();
+
+        assert_eq!(loaded.fleets, fleets, "persisted runtime grouping must reload identically");
+        std::fs::remove_file(&path).ok();
     }
 }
