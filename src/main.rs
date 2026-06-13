@@ -101,8 +101,21 @@ fn run() -> aviary::Result<()> {
     }
 
     let args = parse_args();
-    let cfg_path = resolve_config(&args.config)?;
-    let cfg = Config::load(&cfg_path)?;
+    // With a config, load it. Without one, fall back to a single default agent in
+    // the current repo so `aviary` "just opens a pane" — then add more with `n` /
+    // `aviary ctl spawn`. Outside a git repo we can't cut a worktree, so keep the
+    // explanatory no-config error instead.
+    let (cfg, cfg_path) = match resolve_config(&args.config) {
+        Ok(path) => (Config::load(&path)?, Some(path)),
+        Err(e) => {
+            let here = std::env::current_dir()?;
+            if is_git_repo(&here) {
+                (default_config(&here), None)
+            } else {
+                return Err(e);
+            }
+        }
+    };
     preflight(&cfg)?;
 
     if let Some(secs) = args.dry_run {
@@ -110,9 +123,39 @@ fn run() -> aviary::Result<()> {
     }
 
     let mut terminal = ratatui::init();
-    let result = run_tui(&mut terminal, &cfg, false, Some(cfg_path));
+    let result = run_tui(&mut terminal, &cfg, false, cfg_path);
     ratatui::restore();
     result
+}
+
+/// Is `dir` inside a git work tree? (Used to decide whether bare `aviary` can
+/// fall back to a default single-agent fleet there.)
+fn is_git_repo(dir: &std::path::Path) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// The no-config fallback: one claude agent rooted at the current repo. `w` will
+/// persist this (plus anything you spawn) to `aviary.toml`.
+fn default_config(base: &std::path::Path) -> Config {
+    Config {
+        fleets: vec![FleetConfig {
+            name: "default".to_string(),
+            description: Some("ad-hoc cockpit (no aviary.toml)".to_string()),
+            agents: vec![AgentConfig {
+                name: "agent".to_string(),
+                harness: "claude".to_string(),
+                description: Some("default agent — add more with n / aviary ctl spawn".to_string()),
+                task: None,
+                repo: base.display().to_string(),
+            }],
+        }],
+    }
 }
 
 /// Validate repos before entering the alt-screen.
