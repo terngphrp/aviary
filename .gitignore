@@ -1,0 +1,10 @@
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Aviary runtime state
+.aviary/
+
+# OS
+.DS_Store
