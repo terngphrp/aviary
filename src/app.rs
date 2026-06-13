@@ -42,14 +42,19 @@ impl AgentRuntime {
         if self.dead {
             return AgentState::Finished;
         }
-        self.manual_state.unwrap_or_else(|| {
-            AgentState::derive(
-                self.session.is_done(),
-                self.session.exit_ok(),
-                self.session.idle_for(),
-                crate::state::STALL,
-            )
-        })
+        let idle = self.session.idle_for();
+        // A real process exit outranks any (possibly stale) self-reported state.
+        if self.session.is_done() {
+            return AgentState::derive(true, self.session.exit_ok(), idle, crate::state::STALL);
+        }
+        match self.manual_state {
+            // Hook-reported state wins — but a "running" claim that's gone silent
+            // past the stall threshold is treated as idle (a hook we never got),
+            // so a hang mid-tool still surfaces in triage.
+            Some(AgentState::Running) if idle >= crate::state::STALL => AgentState::Idle,
+            Some(s) => s,
+            None => AgentState::derive(false, None, idle, crate::state::STALL),
+        }
     }
 }
 

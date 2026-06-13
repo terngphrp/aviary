@@ -28,6 +28,14 @@ pub fn build_command(agent: &AgentConfig, cwd: &Path) -> CommandBuilder {
             c.arg("Bash(cargo *),Bash(git *),Bash(aviary *)");
             c.arg("--permission-mode");
             c.arg("acceptEdits");
+            // v0.4 control channel: inject lifecycle hooks that self-report state
+            // onto the bus (`aviary ctl state`), so triage is accurate instead of
+            // guessing from 45s of silence. Passed as a --settings JSON string
+            // (single-value flag), so no file is written and no trust prompt fires.
+            if let Some(json) = state_hooks_settings(&agent.name) {
+                c.arg("--settings");
+                c.arg(json);
+            }
             if let Some(task) = &agent.task {
                 c.arg(task);
             }
@@ -65,4 +73,37 @@ pub fn build_command(agent: &AgentConfig, cwd: &Path) -> CommandBuilder {
     cmd.env("COLORTERM", "truecolor");
     cmd.cwd(cwd);
     cmd
+}
+
+/// Build the `--settings` JSON that wires Claude Code lifecycle hooks to the bus.
+///
+/// Only the running↔idle *transitions* are hooked (not every tool call) to keep
+/// the bus quiet: SessionStart/UserPromptSubmit mean work resumed (running);
+/// Notification (permission/attention) and Stop (turn ended, awaiting input) mean
+/// the agent now needs you (idle). Finished/Error still come from process exit.
+///
+/// The hook shells out to this very `aviary` binary (absolute path, so it doesn't
+/// depend on PATH); `aviary ctl` resolves the cockpit's control file via git's
+/// common dir, so it works from the agent's worktree. Returns `None` if we can't
+/// resolve our own executable path (hooks are then simply skipped).
+fn state_hooks_settings(agent: &str) -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.to_string_lossy();
+    let report = |state: &str| {
+        serde_json::json!({
+            "hooks": [ {
+                "type": "command",
+                "command": format!("'{exe}' ctl state --name '{agent}' --state {state}"),
+            } ]
+        })
+    };
+    let settings = serde_json::json!({
+        "hooks": {
+            "SessionStart": [ report("running") ],
+            "UserPromptSubmit": [ report("running") ],
+            "Notification": [ report("idle") ],
+            "Stop": [ report("idle") ],
+        }
+    });
+    Some(settings.to_string())
 }

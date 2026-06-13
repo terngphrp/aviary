@@ -70,10 +70,16 @@
 - [x] **LOW** harness `--allowedTools` comment แม่นขึ้น
 - ข้ามโดยตั้งใจ (ไม่ใช่บั๊ก): shutdown poll overshoot 1 interval (มี post-loop check แล้ว), `System::new_all()` cost (one-shot CLI ยอมรับได้)
 
-## v0.4 — Accurate state (ถ้า heuristic ไม่พอ)
-- [ ] control channel จริง: `claude --output-format stream-json` parse event → state แม่น (แทน heuristic stall)
-- [ ] `kimi acp` (ACP/JSON-RPC) ถ้าคุ้ม
-- [ ] `trait Harness { send_task / next_event / get_state }`
+## v0.4 — Accurate state ✅ (claude via hooks→bus) · verified end-to-end
+เลือก **hooks→bus** แทน stream-json (decision 2026-06-13): คง interactive PTY UI + single process + ใช้ bus เดิม
+- [x] claude control channel = **lifecycle hooks → `aviary ctl state`** (`harness.rs::state_hooks_settings` ผ่าน `--settings` JSON):
+      SessionStart/UserPromptSubmit→running, Notification/Stop→idle. Finished/Error ยังมาจาก process exit
+      verified: claude จบ turn → Stop hook → triage เด้ง "needs you" ทันที (ไม่รอ 45s)
+- [x] `aviary ctl` resolve control file ผ่าน git common-dir → hook ใน worktree เขียนเข้า .aviary repo หลัก (`main.rs::ctl_base`)
+- [x] `state()` precedence: process exit > hook state > heuristic; "running" ที่เงียบเกิน STALL → idle (กัน hook ที่หาย)
+- [ ] grok/kimi ยังใช้ heuristic (45s) — hooks เป็น claude-specific; ทำ per-harness ทีหลังถ้าคุ้ม
+- [ ] `kimi acp` (ACP/JSON-RPC) — ยังไม่ทำ
+- [ ] `trait Harness { send_task / next_event / get_state }` — **ยัง defer** (ADR-003): channel เดียว (claude hooks) ยังไม่พอ generalize, รอ provider ที่ 2
 
 ## เลื่อนไป v1+ (ถ้าใช้จริงแล้วยังอยากได้)
 - worktree pool อุ่น ๆ แบบ treehouse (v0 ใช้ worktree ตรง ๆ พอ)

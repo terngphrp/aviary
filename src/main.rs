@@ -417,6 +417,28 @@ fn unique_slug(raw: &str, used: &mut HashSet<String>) -> String {
 }
 
 /// `aviary ctl <cmd> [--flags]` — append a command to the running cockpit's bus.
+/// Resolve the project root that holds `.aviary/` for `aviary ctl`. Uses git's
+/// common dir so a hook firing inside an agent's worktree still appends to the
+/// MAIN repo's control file (where the cockpit is listening), not the worktree's.
+fn ctl_base() -> PathBuf {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .output();
+    if let Ok(o) = out {
+        if o.status.success() {
+            let common = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim().to_string());
+            // <root>/.git -> <root>; otherwise use what git gave us.
+            if common.file_name().is_some_and(|n| n == ".git") {
+                if let Some(root) = common.parent() {
+                    return root.to_path_buf();
+                }
+            }
+            return common;
+        }
+    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
 fn run_ctl(rest: &[String]) -> aviary::Result<()> {
     const USAGE: &str =
         "usage: aviary ctl <spawn|send|broadcast|note|state|kill> [--flags]\n  \
@@ -476,7 +498,7 @@ fn run_ctl(rest: &[String]) -> aviary::Result<()> {
     }
 
     let line = serde_json::to_string(&serde_json::Value::Object(obj))?;
-    let base = std::env::current_dir()?;
+    let base = ctl_base();
     aviary::control::append(&base, &line)?;
     eprintln!("aviary ctl: {cmd} → {}", aviary::control::control_path(&base).display());
     Ok(())
