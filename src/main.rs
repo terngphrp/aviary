@@ -108,11 +108,27 @@ fn run() -> aviary::Result<()> {
     let (cfg, cfg_path) = match resolve_config(&args.config) {
         Ok(path) => (Config::load(&path)?, Some(path)),
         Err(e) => {
+            // An explicit --config that failed to load is a real error — don't
+            // silently fall back to a default fleet.
+            if args.config != std::path::Path::new("aviary.toml") {
+                return Err(e);
+            }
             let here = std::env::current_dir()?;
             if is_git_repo(&here) {
                 (default_config(&here), None)
             } else {
-                return Err(e);
+                // Not a git repo AND no config → the real blocker is the repo, not
+                // the config. aviary isolates each agent in a git worktree, so it
+                // must run inside one. Make that explicit.
+                return Err(format!(
+                    "not a git repository: '{}'.\n\
+                     aviary runs inside a git repo — it isolates each agent in its own git worktree.\n  \
+                     • cd into a git repo, then `aviary` (scratch shell) or `aviary plan \"<work>\"`\n  \
+                     • or `git init` here first\n  \
+                     • or target a repo from elsewhere: `aviary --config <path>` (use absolute `repo` paths)",
+                    here.display()
+                )
+                .into());
             }
         }
     };
