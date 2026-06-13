@@ -172,9 +172,11 @@ fn commits_ahead(root: &Path, base: &str, wt: &Worktree) -> u32 {
     }
 }
 
-/// Snapshot every live process's cwd, keyed by pid. Used both to report what's
-/// sitting in a worktree and to confirm a registry pid before killing it.
-fn current_cwds() -> HashMap<u32, PathBuf> {
+/// Snapshot every live process keyed by pid; the value is its cwd *if readable*.
+/// `sysinfo` can't always read another process's cwd on macOS (it returns `None`
+/// for plain shells here), so presence-of-key means "alive" and the inner option
+/// means "cwd known or not" — the two are tracked separately on purpose.
+fn current_procs() -> HashMap<u32, Option<PathBuf>> {
     let me = std::process::id();
     let sys = System::new_all();
     let mut out = HashMap::new();
@@ -182,19 +184,21 @@ fn current_cwds() -> HashMap<u32, PathBuf> {
         if pid.as_u32() == me {
             continue;
         }
-        if let Some(cwd) = proc_.cwd() {
-            out.insert(pid.as_u32(), cwd.to_path_buf());
-        }
+        out.insert(pid.as_u32(), proc_.cwd().map(|c| c.to_path_buf()));
     }
     out
 }
 
-/// Live processes whose cwd sits under `worktrees_dir` — purely informational.
+/// Live processes whose (readable) cwd sits under `worktrees_dir` — informational.
 /// We list these so the operator can see what's parked in the worktrees, but
 /// (unlike the old version) we NEVER kill from this list; killing is registry-only.
-fn processes_in_worktrees(worktrees_dir: &Path, cwds: &HashMap<u32, PathBuf>) -> Vec<Orphan> {
-    let mut out: Vec<Orphan> = cwds
+fn processes_in_worktrees(
+    worktrees_dir: &Path,
+    procs: &HashMap<u32, Option<PathBuf>>,
+) -> Vec<Orphan> {
+    let mut out: Vec<Orphan> = procs
         .iter()
+        .filter_map(|(pid, cwd)| cwd.as_ref().map(|c| (pid, c)))
         .filter(|(_, cwd)| under_worktrees(cwd, worktrees_dir))
         .map(|(pid, cwd)| Orphan {
             pid: *pid,
@@ -206,21 +210,24 @@ fn processes_in_worktrees(worktrees_dir: &Path, cwds: &HashMap<u32, PathBuf>) ->
     out
 }
 
-/// The registry entries we may actually kill. An entry qualifies only when all
-/// hold: (a) its worktree is being removed, (b) it is still alive, and (c) its
-/// *current* cwd still sits under that worktree (so a reused pid that wandered
-/// elsewhere is never targeted). This is the precise replacement for cwd guessing.
+/// The registry entries we may actually kill. An entry qualifies only when its
+/// worktree is being removed AND it is still alive. cwd is a best-effort guard
+/// against pid reuse: if the process's current cwd is *readable* it must still sit
+/// under that worktree (a wandered/reused pid is rejected); if cwd is unreadable
+/// (common on macOS) we trust the registry rather than fail to reap real orphans.
+/// MCP-safety does not rely on cwd at all — non-registry pids are never considered.
 pub fn kill_targets(
     registry: &[registry::Entry],
     removed: &[Worktree],
-    cwds: &HashMap<u32, PathBuf>,
+    procs: &HashMap<u32, Option<PathBuf>>,
 ) -> Vec<registry::Entry> {
     registry
         .iter()
         .filter(|e| removed.iter().any(|wt| wt.path == e.worktree))
-        .filter(|e| match cwds.get(&e.pid) {
-            Some(cwd) => cwd.starts_with(&e.worktree),
-            None => false, // not alive (or cwd unreadable) -> nothing to kill
+        .filter(|e| match procs.get(&e.pid) {
+            None => false,                                   // not alive
+            Some(None) => true,                              // alive, cwd unknown -> trust registry
+            Some(Some(cwd)) => cwd.starts_with(&e.worktree), // alive, cwd must confirm
         })
         .cloned()
         .collect()
@@ -333,13 +340,13 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
 
     // Step 2: figure out which processes we may reap. Killable = registry pids
     // (agents WE spawned) whose worktree is stale and whose cwd still confirms it.
-    let cwds = current_cwds();
+    let procs = current_procs();
     let registry = registry::read(&root);
-    let targets = kill_targets(&registry, &stale, &cwds);
+    let targets = kill_targets(&registry, &stale, &procs);
 
     // Informational: anything else parked in a worktree is reported but never
     // touched (it wasn't spawned by aviary — e.g. an MCP/dev server living there).
-    let seen = processes_in_worktrees(&worktrees_dir, &cwds);
+    let seen = processes_in_worktrees(&worktrees_dir, &procs);
     let others: Vec<&Orphan> = seen
         .iter()
         .filter(|o| !targets.iter().any(|t| t.pid == o.pid))
@@ -513,15 +520,36 @@ branch refs/heads/task-2";
                 worktree: PathBuf::from("/repo/.aviary/worktrees/keep"),
             },
         ];
-        let mut cwds = HashMap::new();
-        cwds.insert(100, PathBuf::from("/repo/.aviary/worktrees/task-1/src")); // confirms
-        cwds.insert(101, PathBuf::from("/somewhere/else")); // reused pid -> reject
-        cwds.insert(102, PathBuf::from("/repo/.aviary/worktrees/keep"));
+        let mut procs: HashMap<u32, Option<PathBuf>> = HashMap::new();
+        procs.insert(100, Some(PathBuf::from("/repo/.aviary/worktrees/task-1/src"))); // confirms
+        procs.insert(101, Some(PathBuf::from("/somewhere/else"))); // reused pid -> reject
+        procs.insert(102, Some(PathBuf::from("/repo/.aviary/worktrees/keep")));
         // An MCP server living in task-1 but NOT in the registry: pid 999 absent
         // from `registry` entirely, so it can never be a target.
-        cwds.insert(999, PathBuf::from("/repo/.aviary/worktrees/task-1"));
+        procs.insert(999, Some(PathBuf::from("/repo/.aviary/worktrees/task-1")));
 
-        let targets = kill_targets(&registry, &removed, &cwds);
+        let targets = kill_targets(&registry, &removed, &procs);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].pid, 100);
+    }
+
+    #[test]
+    fn kill_targets_trusts_registry_when_cwd_unreadable() {
+        // macOS sysinfo often can't read a shell's cwd (None). A live registry
+        // agent in a stale worktree must still be reapable in that case.
+        let wt = PathBuf::from("/repo/.aviary/worktrees/task-1");
+        let removed = vec![Worktree {
+            path: wt.clone(),
+            branch: Some("task-1".into()),
+        }];
+        let registry = vec![
+            registry::Entry { pid: 100, name: "alive-no-cwd".into(), worktree: wt.clone() },
+            registry::Entry { pid: 101, name: "dead".into(), worktree: wt.clone() },
+        ];
+        let mut procs: HashMap<u32, Option<PathBuf>> = HashMap::new();
+        procs.insert(100, None); // alive but cwd unreadable -> trust registry
+        // pid 101 absent from procs -> not alive -> not a target
+        let targets = kill_targets(&registry, &removed, &procs);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].pid, 100);
     }
