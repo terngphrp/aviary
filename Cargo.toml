@@ -3,6 +3,7 @@ name = "aviary"
 version = "0.1.0"
 edition = "2021"
 description = "Personal-use Rust TUI supervising a fleet of AI coding agents in isolated git worktrees"
+default-run = "aviary"
 
 [lib]
 name = "aviary"

@@ -4,6 +4,8 @@
 
 # Aviary runtime state
 .aviary/
+# Local config (copy from aviary.example.toml)
+aviary.toml
 
 # OS
 .DS_Store

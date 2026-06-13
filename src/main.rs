@@ -53,9 +53,19 @@ fn parse_args() -> Args {
     Args { config, dry_run }
 }
 
-fn main() -> aviary::Result<()> {
+fn main() {
+    if let Err(e) = run() {
+        // Display (not Debug) so multi-line errors read cleanly.
+        eprintln!("aviary: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> aviary::Result<()> {
     let args = parse_args();
     let cfg = Config::load(&args.config)?;
+
+    preflight(&cfg)?;
 
     if let Some(secs) = args.dry_run {
         return run_dry(&cfg, secs);
@@ -65,6 +75,32 @@ fn main() -> aviary::Result<()> {
     let result = run_tui(&mut terminal, &cfg);
     ratatui::restore();
     result
+}
+
+/// Validate repos before entering the alt-screen, so config mistakes print a
+/// readable error instead of flickering through ratatui's restore.
+fn preflight(cfg: &Config) -> aviary::Result<()> {
+    for a in &cfg.agents {
+        let repo = std::path::Path::new(&a.repo);
+        let ok = repo.is_dir()
+            && std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(["rev-parse", "--is-inside-work-tree"])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+        if !ok {
+            return Err(format!(
+                "agent '{}': repo '{}' is not a git repository.\n\
+                 Edit aviary.toml and set `repo` to a real git repo path \
+                 (the example uses a placeholder).",
+                a.name, a.repo
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn run_tui(terminal: &mut ratatui::DefaultTerminal, cfg: &Config) -> aviary::Result<()> {
