@@ -43,14 +43,18 @@
 - [x] `aviary plan "<work>"` — claude แตกงานเป็น fleet (pane ต่อ task) (`planner.rs`)
 - [x] `aviary ctl` control bus — spawn/kill/send เข้า cockpit ที่รันอยู่ (`control.rs`)
 - [x] `aviary-dev` skill — orchestrate parallel dev ผ่าน cockpit
-- [ ] persist runtime grouping/fleets กลับไป `aviary.toml` (ตอนนี้ runtime-only, หายตอนปิด)
-- [ ] bus event log panel ใน UI (โชว์ traffic จาก `ctl`)
+- [x] persist runtime grouping/fleets กลับไป `aviary.toml` (`config.rs` save + round-trip test)
+- [x] bus event log panel ใน UI (โชว์ traffic จาก `ctl`) (`control.rs` read + `ui.rs` panel)
+- [x] per-task harness override ใน `aviary plan --from` (`PlannedTask.harness`)
+- [x] workers รัน acceptEdits + dev-loop allowlist (cargo/git/aviary), escalate นอก loop ผ่าน triage (`harness.rs`)
 
-## v0.3 — Process hygiene (เก็บกวาดเอง)
-- [ ] **auto kill process-tree** ตอนปิด agent/worktree (`process-wrap` kill + รอ wait)
-- [ ] **daemonless cwd-scan** (`sysinfo`) — รู้ว่า worktree ไหนยังมี process อยู่ ก่อนลบ
-- [ ] graceful (SIGTERM รอ 3-5s) แล้ว force; Drop guard กัน panic ลืมฆ่า
-- [ ] `aviary clean` — เก็บ worktree ค้าง + ฆ่า orphan
+## v0.3 — Process hygiene (เก็บกวาดเอง) ✅ built (dogfooded via aviary parallel fleet) · visual TTY pass pending
+- [x] **auto kill process-tree** ตอนปิด agent/worktree — process-group SIGTERM→SIGKILL via `nix::killpg` (`pty.rs`)
+- [x] **daemonless cwd-scan** (`sysinfo`) — `aviary clean` หา process ใน worktree ก่อนลบ (`clean.rs`)
+- [x] graceful (SIGTERM รอ ~500ms) แล้ว force SIGKILL; Drop guard ยังเป็น backstop
+- [x] `aviary clean` — เก็บ worktree ค้าง + (opt-in `--kill-orphans`) ฆ่า orphan
+      ⚠ orphan-kill มี 3 guards กัน false-positive (sysinfo cwd บน macOS ไม่น่าเชื่อ — เคยจะฆ่า MCP servers): cwd ต้อง exist + อยู่ใน worktree ที่กำลังลบ + ต้อง `--kill-orphans`
+- [ ] **verify เชิงฟังก์ชัน** — kill-tree ฆ่า process-group จริงไหม (เช่น claude ที่ spawn subprocess), บน TTY จริง → `09-verification-runbook.md`
 
 ## v0.4 — Accurate state (ถ้า heuristic ไม่พอ)
 - [ ] control channel จริง: `claude --output-format stream-json` parse event → state แม่น (แทน heuristic stall)
