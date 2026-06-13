@@ -12,6 +12,16 @@ pub fn ensure(repo: &Path, branch: &str, dest: &Path) -> crate::Result<PathBuf> 
     if dest.exists() {
         return Ok(dest.to_path_buf());
     }
+    // The dir is gone but git may still have it registered (e.g. a previous run's
+    // `.aviary/` was `rm -rf`'d without `git worktree prune`). Left alone, that makes
+    // `worktree add` fail with "branch already used by worktree". Prune clears such
+    // stale registrations and is a no-op for live worktrees.
+    let _ = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["worktree", "prune"])
+        .output();
+
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
