@@ -1,13 +1,22 @@
-//! `aviary clean` — reap stale worktrees and kill orphaned agent processes.
+//! `aviary clean` — reap stale worktrees and (opt-in) kill orphaned agents.
 //!
 //! After a fleet run, `.aviary/worktrees/*` accumulates throwaway worktrees and
 //! the occasional lingering agent process whose cwd is still parked inside one.
 //! This subcommand:
-//!   1. scans running processes (via `sysinfo`) for any whose cwd is under
-//!      `<repo>/.aviary/worktrees/*` — those are orphan agents,
-//!   2. parses `git worktree list` and removes every worktree under that dir
+//!   1. parses `git worktree list` and removes every worktree under that dir
 //!      whose branch is 0 commits ahead of main/master (nothing to lose),
-//!   3. kills the orphan processes found in step 1 (SIGTERM, brief wait, SIGKILL).
+//!   2. scans running processes (via `sysinfo`) for any whose cwd is under one of
+//!      those *removed* worktrees, and — only with `--kill-orphans` — terminates
+//!      them (SIGTERM, brief wait, SIGKILL).
+//!
+//! Orphan killing is DELIBERATELY conservative because `sysinfo` cwd readings are
+//! unreliable (on macOS especially they can be stale or point at deleted dirs).
+//! Three guards keep it from ever nuking an unrelated process (e.g. an MCP server):
+//!   - the cwd must still exist on disk (filters stale/bogus readings),
+//!   - the cwd must sit under a worktree we are actually removing (not any path
+//!     that merely string-matches), and
+//!   - killing requires the explicit `--kill-orphans` flag; by default orphans are
+//!     only listed.
 //!
 //! `--dry-run` lists what *would* be removed/killed without touching anything.
 
@@ -159,7 +168,10 @@ fn commits_ahead(root: &Path, base: &str, wt: &Worktree) -> u32 {
 }
 
 /// Scan all processes for any whose cwd is nested under `worktrees_dir`.
-/// Skips our own process so `aviary clean` never targets itself.
+/// Skips our own process so `aviary clean` never targets itself, and skips any
+/// reading whose cwd no longer exists on disk — `sysinfo` can report stale/bogus
+/// cwds (notably on macOS), and a path pointing at an already-deleted worktree is
+/// exactly such a false reading, never a live agent we should touch.
 fn scan_orphans(worktrees_dir: &Path) -> Vec<Orphan> {
     let me = std::process::id();
     let sys = System::new_all();
@@ -169,7 +181,7 @@ fn scan_orphans(worktrees_dir: &Path) -> Vec<Orphan> {
             continue;
         }
         if let Some(cwd) = proc_.cwd() {
-            if under_worktrees(cwd, worktrees_dir) {
+            if under_worktrees(cwd, worktrees_dir) && cwd.exists() {
                 out.push(Orphan {
                     pid: pid.as_u32(),
                     name: proc_.name().to_string_lossy().to_string(),
@@ -179,6 +191,16 @@ fn scan_orphans(worktrees_dir: &Path) -> Vec<Orphan> {
         }
     }
     out
+}
+
+/// Of the scanned orphans, the ones we may actually kill: those parked inside a
+/// worktree we are about to remove. We never kill on a bare cwd match — only when
+/// the process sits under one of the `removed` worktree paths.
+pub fn killable_orphans<'a>(orphans: &'a [Orphan], removed: &[Worktree]) -> Vec<&'a Orphan> {
+    orphans
+        .iter()
+        .filter(|o| removed.iter().any(|wt| o.cwd.starts_with(&wt.path)))
+        .collect()
 }
 
 fn git_ok(root: &Path, args: &[&str]) -> bool {
@@ -192,7 +214,7 @@ fn git_ok(root: &Path, args: &[&str]) -> bool {
 }
 
 /// SIGTERM, brief wait, then SIGKILL anything still alive.
-fn kill_orphans(orphans: &[Orphan]) {
+fn kill_orphans(orphans: &[&Orphan]) {
     let mut sys = System::new_all();
     for o in orphans {
         let pid = Pid::from_u32(o.pid);
@@ -215,9 +237,10 @@ fn kill_orphans(orphans: &[Orphan]) {
     }
 }
 
-/// Entry point for `aviary clean [--dry-run]`.
+/// Entry point for `aviary clean [--dry-run] [--kill-orphans]`.
 pub fn run_clean(args: &[String]) -> crate::Result<()> {
     let dry_run = args.iter().any(|a| a == "--dry-run" || a == "-n");
+    let kill = args.iter().any(|a| a == "--kill-orphans");
 
     let root = repo_root()?;
     let worktrees_dir = root.join(".aviary").join("worktrees");
@@ -229,18 +252,7 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         root.display()
     );
 
-    // Step 1: find orphan processes parked inside a worktree.
-    let orphans = scan_orphans(&worktrees_dir);
-    if orphans.is_empty() {
-        println!("orphan processes: none");
-    } else {
-        println!("orphan processes:");
-        for o in &orphans {
-            println!("  pid {} {} (cwd {})", o.pid, o.name, o.cwd.display());
-        }
-    }
-
-    // Step 2: pick stale worktrees.
+    // Step 1: pick stale worktrees (the source of truth for what's "ours").
     let list = Command::new("git")
         .arg("-C")
         .arg(&root)
@@ -283,12 +295,39 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         }
     }
 
+    // Step 2: find orphan processes, then narrow to only those parked inside a
+    // worktree we're actually removing. We never trust a bare cwd match.
+    let orphans = scan_orphans(&worktrees_dir);
+    let killable = killable_orphans(&orphans, &stale);
+    if orphans.is_empty() {
+        println!("orphan processes: none");
+    } else {
+        println!("orphan processes (in a stale worktree = killable):");
+        for o in &orphans {
+            let mark = if killable.iter().any(|k| k.pid == o.pid) {
+                "kill"
+            } else {
+                "skip"
+            };
+            println!("  [{mark}] pid {} {} (cwd {})", o.pid, o.name, o.cwd.display());
+        }
+    }
+
     if dry_run {
-        println!("dry-run: nothing removed or killed.");
+        println!(
+            "dry-run: would remove {} worktree(s); {} killable orphan(s){}.",
+            stale.len(),
+            killable.len(),
+            if killable.is_empty() || kill {
+                ""
+            } else {
+                " (need --kill-orphans)"
+            }
+        );
         return Ok(());
     }
 
-    // Step 2 (apply): remove each stale worktree + its branch, then prune.
+    // Step 1 (apply): remove each stale worktree + its branch, then prune.
     for wt in &stale {
         let path_str = wt.path.to_string_lossy().to_string();
         if git_ok(&root, &["worktree", "remove", "--force", &path_str]) {
@@ -310,10 +349,18 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         println!("pruned worktree metadata");
     }
 
-    // Step 3: kill the orphans found in step 1.
-    if !orphans.is_empty() {
-        println!("killing orphan processes:");
-        kill_orphans(&orphans);
+    // Step 2 (apply): only kill orphans inside removed worktrees, and only when
+    // the operator explicitly opted in.
+    if !killable.is_empty() {
+        if kill {
+            println!("killing orphan processes:");
+            kill_orphans(&killable);
+        } else {
+            println!(
+                "{} orphan(s) left running (pass --kill-orphans to terminate).",
+                killable.len()
+            );
+        }
     }
 
     Ok(())
@@ -389,6 +436,32 @@ branch refs/heads/task-2";
         let got = parse_worktree_list(input);
         assert_eq!(got.len(), 2);
         assert_eq!(got[1].branch.as_deref(), Some("task-2"));
+    }
+
+    #[test]
+    fn killable_only_inside_removed_worktrees() {
+        let removed = vec![Worktree {
+            path: PathBuf::from("/repo/.aviary/worktrees/task-1"),
+            branch: Some("task-1".into()),
+        }];
+        let orphans = vec![
+            // inside a removed worktree -> killable
+            Orphan {
+                pid: 100,
+                name: "claude".into(),
+                cwd: PathBuf::from("/repo/.aviary/worktrees/task-1/src"),
+            },
+            // a real MCP server elsewhere that sysinfo mis-reported under a
+            // *different* (already-gone) worktree -> NOT killable
+            Orphan {
+                pid: 200,
+                name: "bun".into(),
+                cwd: PathBuf::from("/repo/.aviary/worktrees/alpha"),
+            },
+        ];
+        let targets = killable_orphans(&orphans, &removed);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].pid, 100);
     }
 
     #[test]
