@@ -1,15 +1,20 @@
-//! Application state: a fleet of agents, which one is focused, and zoom mode.
+//! Application state: fleets of agents, focus, multi-select, view mode.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use crate::{config::Config, harness, pty::PtySession, worktree};
 
 pub struct AgentRuntime {
     pub name: String,
     pub harness: String,
+    pub description: Option<String>,
+    pub fleet: usize,
     pub worktree: PathBuf,
     pub session: PtySession,
-    /// Current PTY size; resized lazily when this agent becomes the focused pane.
+    /// Current PTY size; resized lazily when this agent is shown.
     pub size: (u16, u16),
 }
 
@@ -23,63 +28,169 @@ impl AgentRuntime {
     }
 }
 
+pub struct Fleet {
+    pub name: String,
+    pub description: Option<String>,
+    /// Indices into `App::agents`.
+    pub members: Vec<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Sidebar,
+    Grid,
+}
+
 pub struct App {
     pub agents: Vec<AgentRuntime>,
+    pub fleets: Vec<Fleet>,
+    /// Agent indices in display order (grouped by fleet).
+    pub display: Vec<usize>,
+    /// Currently focused agent index.
     pub focused: usize,
-    pub zoomed: bool,
+    /// Multi-selected agent indices (broadcast target + grid set).
+    pub selected: HashSet<usize>,
+    pub view: View,
+    /// Active pane position within the current grid set.
+    pub grid_focus: usize,
+    /// `Some(buffer)` while composing a broadcast line.
+    pub broadcast: Option<String>,
 }
 
 impl App {
-    /// Launch every configured agent in its own worktree + PTY.
-    /// `spawn_cols/rows` is the initial PTY size (the focused pane is resized to
-    /// fit on the first frame anyway).
     pub fn launch(cfg: &Config, base: &Path, spawn_cols: u16, spawn_rows: u16) -> crate::Result<App> {
         let mut agents = Vec::new();
-        for a in &cfg.agents {
-            let dest = base.join(".aviary/worktrees").join(&a.name);
-            let branch = format!("aviary/{}", a.name);
-            let repo = Path::new(&a.repo);
-            let wt = worktree::ensure(repo, &branch, &dest)
-                .map_err(|e| format!("agent '{}': {e}", a.name))?;
+        let mut fleets = Vec::new();
+        let mut display = Vec::new();
 
-            let cmd = harness::build_command(a, &wt);
-            let session = PtySession::spawn(cmd, spawn_cols, spawn_rows)
-                .map_err(|e| format!("agent '{}': {e}", a.name))?;
+        for (fi, fc) in cfg.fleets.iter().enumerate() {
+            let mut members = Vec::new();
+            for a in &fc.agents {
+                let dest = base.join(".aviary/worktrees").join(&a.name);
+                let branch = format!("aviary/{}", a.name);
+                let repo = Path::new(&a.repo);
+                let wt = worktree::ensure(repo, &branch, &dest)
+                    .map_err(|e| format!("agent '{}': {e}", a.name))?;
 
-            agents.push(AgentRuntime {
-                name: a.name.clone(),
-                harness: a.harness.clone(),
-                worktree: wt,
-                session,
-                size: (spawn_cols, spawn_rows),
+                let cmd = harness::build_command(a, &wt);
+                let session = PtySession::spawn(cmd, spawn_cols, spawn_rows)
+                    .map_err(|e| format!("agent '{}': {e}", a.name))?;
+
+                let idx = agents.len();
+                agents.push(AgentRuntime {
+                    name: a.name.clone(),
+                    harness: a.harness.clone(),
+                    description: a.description.clone(),
+                    fleet: fi,
+                    worktree: wt,
+                    session,
+                    size: (spawn_cols, spawn_rows),
+                });
+                members.push(idx);
+                display.push(idx);
+            }
+            fleets.push(Fleet {
+                name: fc.name.clone(),
+                description: fc.description.clone(),
+                members,
             });
         }
+
         Ok(App {
             agents,
+            fleets,
+            display,
             focused: 0,
-            zoomed: false,
+            selected: HashSet::new(),
+            view: View::Sidebar,
+            grid_focus: 0,
+            broadcast: None,
         })
     }
 
-    pub fn focused_agent(&self) -> Option<&AgentRuntime> {
-        self.agents.get(self.focused)
+    fn display_pos(&self) -> usize {
+        self.display.iter().position(|&i| i == self.focused).unwrap_or(0)
     }
 
     pub fn focus_next(&mut self) {
-        if !self.agents.is_empty() {
-            self.focused = (self.focused + 1) % self.agents.len();
+        if self.display.is_empty() {
+            return;
         }
+        let p = (self.display_pos() + 1) % self.display.len();
+        self.focused = self.display[p];
     }
 
     pub fn focus_prev(&mut self) {
-        if !self.agents.is_empty() {
-            self.focused = (self.focused + self.agents.len() - 1) % self.agents.len();
+        if self.display.is_empty() {
+            return;
+        }
+        let p = (self.display_pos() + self.display.len() - 1) % self.display.len();
+        self.focused = self.display[p];
+    }
+
+    pub fn toggle_select(&mut self) {
+        if !self.selected.insert(self.focused) {
+            self.selected.remove(&self.focused);
         }
     }
 
-    /// Resize the focused agent's PTY to match its rendered pane, if it changed.
-    pub fn sync_focused_size(&mut self, cols: u16, rows: u16) {
-        if let Some(a) = self.agents.get_mut(self.focused) {
+    pub fn select_focused_fleet(&mut self) {
+        if let Some(a) = self.agents.get(self.focused) {
+            let members = self.fleets[a.fleet].members.clone();
+            let all = members.iter().all(|i| self.selected.contains(i));
+            for i in members {
+                if all {
+                    self.selected.remove(&i);
+                } else {
+                    self.selected.insert(i);
+                }
+            }
+        }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected.clear();
+    }
+
+    /// Agents shown in the grid: the selection (in display order) if any, else
+    /// just the focused agent.
+    pub fn grid_set(&self) -> Vec<usize> {
+        if self.selected.is_empty() {
+            vec![self.focused]
+        } else {
+            self.display
+                .iter()
+                .copied()
+                .filter(|i| self.selected.contains(i))
+                .collect()
+        }
+    }
+
+    pub fn enter_grid(&mut self) {
+        self.view = View::Grid;
+        self.grid_focus = 0;
+    }
+
+    /// The agent index of the active grid pane.
+    pub fn grid_active_agent(&self) -> Option<usize> {
+        let set = self.grid_set();
+        set.get(self.grid_focus.min(set.len().saturating_sub(1))).copied()
+    }
+
+    pub fn grid_cycle(&mut self, forward: bool) {
+        let n = self.grid_set().len();
+        if n == 0 {
+            return;
+        }
+        self.grid_focus = if forward {
+            (self.grid_focus + 1) % n
+        } else {
+            (self.grid_focus + n - 1) % n
+        };
+    }
+
+    pub fn resize_agent(&mut self, idx: usize, cols: u16, rows: u16) {
+        if let Some(a) = self.agents.get_mut(idx) {
             if a.size != (cols, rows) {
                 a.session.resize(cols, rows);
                 a.size = (cols, rows);
@@ -87,9 +198,26 @@ impl App {
         }
     }
 
-    pub fn send_to_focused(&self, bytes: Vec<u8>) {
-        if let Some(a) = self.focused_agent() {
+    pub fn send_to(&self, idx: usize, bytes: Vec<u8>) {
+        if let Some(a) = self.agents.get(idx) {
             a.session.send(bytes);
         }
+    }
+
+    /// Send a line (+Enter) to every selected agent. Falls back to the focused
+    /// agent if nothing is selected.
+    pub fn broadcast_line(&self, line: &str) {
+        let targets = self.grid_set();
+        for idx in targets {
+            if let Some(a) = self.agents.get(idx) {
+                let mut bytes = line.as_bytes().to_vec();
+                bytes.push(b'\r');
+                a.session.send(bytes);
+            }
+        }
+    }
+
+    pub fn selected_count(&self) -> usize {
+        self.selected.len()
     }
 }

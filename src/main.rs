@@ -1,21 +1,30 @@
-//! Aviary v0.1 — walking skeleton.
+//! Aviary v0.2 — fleets, adaptive grid, multi-select broadcast.
 //!
-//! Launches every agent in `aviary.toml` in its own git worktree + PTY, shows a
-//! fleet overview, and lets you zoom into one agent and drive it live.
+//! Launches every agent in `aviary.toml` (grouped into fleets) in its own git
+//! worktree + PTY. Two views:
+//!   - Sidebar: fleet-grouped list (with descriptions) + a preview of the focused agent
+//!   - Grid:    a tile per shown agent (the selection, or the focused agent)
 //!
 //! Usage:
-//!   aviary [--config <path>]            run the TUI (default ./aviary.toml)
-//!   aviary --dry-run [secs] [--config <path>]   headless: spawn, capture, report
+//!   aviary [--config <path>]
+//!   aviary --dry-run [secs] [--config <path>]
 //!
-//! Keys (overview): ↑↓/Tab switch · Enter/z zoom · Ctrl+Q quit
-//! Keys (zoom):     Ctrl+B overview · Ctrl+Q quit · all other keys → agent
+//! Sidebar keys: ↑↓/Tab focus · Space select · f select-fleet · g/Enter grid
+//!               · b broadcast-to-selected · Esc clear selection · Ctrl+Q quit
+//! Grid keys:    Ctrl+O cycle pane · Ctrl+B back · Ctrl+Q quit · all else → active agent
+//! Broadcast:    type · Enter send (+CR) to selected · Esc cancel
 
 use std::{path::PathBuf, time::Duration};
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
-use aviary::{app::App, config::Config, keys::encode_key, ui};
+use aviary::{
+    app::{App, View},
+    config::Config,
+    keys::encode_key,
+    ui,
+};
 
 struct Args {
     config: PathBuf,
@@ -36,10 +45,7 @@ fn parse_args() -> Args {
                 }
             }
             "--dry-run" => {
-                let secs = argv
-                    .get(i + 1)
-                    .and_then(|s| s.parse::<u64>().ok());
-                if let Some(s) = secs {
+                if let Some(s) = argv.get(i + 1).and_then(|s| s.parse::<u64>().ok()) {
                     dry_run = Some(s);
                     i += 1;
                 } else {
@@ -55,7 +61,6 @@ fn parse_args() -> Args {
 
 fn main() {
     if let Err(e) = run() {
-        // Display (not Debug) so multi-line errors read cleanly.
         eprintln!("aviary: {e}");
         std::process::exit(1);
     }
@@ -64,7 +69,6 @@ fn main() {
 fn run() -> aviary::Result<()> {
     let args = parse_args();
     let cfg = Config::load(&args.config)?;
-
     preflight(&cfg)?;
 
     if let Some(secs) = args.dry_run {
@@ -77,27 +81,27 @@ fn run() -> aviary::Result<()> {
     result
 }
 
-/// Validate repos before entering the alt-screen, so config mistakes print a
-/// readable error instead of flickering through ratatui's restore.
+/// Validate repos before entering the alt-screen.
 fn preflight(cfg: &Config) -> aviary::Result<()> {
-    for a in &cfg.agents {
-        let repo = std::path::Path::new(&a.repo);
-        let ok = repo.is_dir()
-            && std::process::Command::new("git")
-                .arg("-C")
-                .arg(repo)
-                .args(["rev-parse", "--is-inside-work-tree"])
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false);
-        if !ok {
-            return Err(format!(
-                "agent '{}': repo '{}' is not a git repository.\n\
-                 Edit aviary.toml and set `repo` to a real git repo path \
-                 (the example uses a placeholder).",
-                a.name, a.repo
-            )
-            .into());
+    for f in &cfg.fleets {
+        for a in &f.agents {
+            let repo = std::path::Path::new(&a.repo);
+            let ok = repo.is_dir()
+                && std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(repo)
+                    .args(["rev-parse", "--is-inside-work-tree"])
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false);
+            if !ok {
+                return Err(format!(
+                    "agent '{}': repo '{}' is not a git repository.\n\
+                     Edit aviary.toml and set `repo` to a real git repo path.",
+                    a.name, a.repo
+                )
+                .into());
+            }
         }
     }
     Ok(())
@@ -106,75 +110,139 @@ fn preflight(cfg: &Config) -> aviary::Result<()> {
 fn run_tui(terminal: &mut ratatui::DefaultTerminal, cfg: &Config) -> aviary::Result<()> {
     let base = std::env::current_dir()?;
     let size = terminal.size()?;
-    let full = Rect::new(0, 0, size.width, size.height);
-    let (spawn_cols, spawn_rows) = ui::inner(ui::layout(full, true).main);
+    let area = Rect::new(0, 0, size.width, size.height);
+    let (body, _, _) = ui::chrome(area, false);
+    let (spawn_cols, spawn_rows) = ui::inner(body);
 
     let mut app = App::launch(cfg, &base, spawn_cols, spawn_rows)?;
 
     loop {
-        let size = terminal.size()?;
-        let full = Rect::new(0, 0, size.width, size.height);
-        let (cols, rows) = ui::inner(ui::layout(full, app.zoomed).main);
-        app.sync_focused_size(cols, rows);
-
+        sync_sizes(&mut app, terminal.size()?);
         terminal.draw(|f| ui::render(f, &app))?;
 
         if event::poll(Duration::from_millis(10))? {
             if let Event::Key(key) = event::read()? {
-                if key.kind != KeyEventKind::Press && key.kind != KeyEventKind::Repeat {
-                    continue;
-                }
-                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-
-                // Global quit.
-                if ctrl && key.code == KeyCode::Char('q') {
+                if (key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat)
+                    && handle_key(&mut app, key)
+                {
                     return Ok(());
-                }
-
-                if app.zoomed {
-                    if ctrl && key.code == KeyCode::Char('b') {
-                        app.zoomed = false;
-                    } else if let Some(bytes) = encode_key(key.code, key.modifiers) {
-                        app.send_to_focused(bytes);
-                    }
-                } else {
-                    match key.code {
-                        KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => app.focus_next(),
-                        KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.focus_prev(),
-                        KeyCode::Enter | KeyCode::Char('z') => app.zoomed = true,
-                        _ => {}
-                    }
                 }
             }
         }
     }
-    // App drops here -> every PtySession Drop kills its child (no orphans).
 }
 
-/// Headless integration check: spawn the whole fleet, let it render, dump what
-/// each agent's vt100 buffer captured, then report. Proves everything except
-/// ratatui visual fidelity without needing a TTY.
+/// Resize the PTYs that are currently shown to match their rendered panes.
+fn sync_sizes(app: &mut App, size: ratatui::layout::Size) {
+    let area = Rect::new(0, 0, size.width, size.height);
+    let (body, _, _) = ui::chrome(area, app.broadcast.is_some());
+    match app.view {
+        View::Sidebar => {
+            let (_, preview) = ui::sidebar_split(body);
+            let (c, r) = ui::inner(preview);
+            let idx = app.focused;
+            app.resize_agent(idx, c, r);
+        }
+        View::Grid => {
+            let set = app.grid_set();
+            let rects = ui::grid_rects(body, set.len());
+            for (&rect, &idx) in rects.iter().zip(&set) {
+                let (c, r) = ui::inner(rect);
+                app.resize_agent(idx, c, r);
+            }
+        }
+    }
+}
+
+/// Returns true when aviary should quit.
+fn handle_key(app: &mut App, key: KeyEvent) -> bool {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+
+    if ctrl && key.code == KeyCode::Char('q') {
+        return true;
+    }
+
+    // Broadcast input sub-mode swallows everything else.
+    if let Some(buf) = app.broadcast.as_mut() {
+        match key.code {
+            KeyCode::Esc => app.broadcast = None,
+            KeyCode::Enter => {
+                let line = buf.clone();
+                app.broadcast = None;
+                app.broadcast_line(&line);
+            }
+            KeyCode::Backspace => {
+                buf.pop();
+            }
+            KeyCode::Char(c) if !ctrl => buf.push(c),
+            _ => {}
+        }
+        return false;
+    }
+
+    match app.view {
+        View::Sidebar => match key.code {
+            KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => app.focus_next(),
+            KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.focus_prev(),
+            KeyCode::Char(' ') => app.toggle_select(),
+            KeyCode::Char('f') => app.select_focused_fleet(),
+            KeyCode::Char('g') | KeyCode::Enter => app.enter_grid(),
+            KeyCode::Char('b') => app.broadcast = Some(String::new()),
+            KeyCode::Esc => app.clear_selection(),
+            _ => {}
+        },
+        View::Grid => {
+            if ctrl && key.code == KeyCode::Char('b') {
+                app.view = View::Sidebar;
+            } else if ctrl && key.code == KeyCode::Char('o') {
+                app.grid_cycle(true);
+            } else if let Some(idx) = app.grid_active_agent() {
+                if let Some(bytes) = encode_key(key.code, key.modifiers) {
+                    app.send_to(idx, bytes);
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Headless integration check: spawn the whole fleet, capture, report, kill.
 fn run_dry(cfg: &Config, secs: u64) -> aviary::Result<()> {
     let base = std::env::current_dir()?;
     let app = App::launch(cfg, &base, 80, 24)?;
-    eprintln!("dry-run: launched {} agent(s), waiting {secs}s…", app.agents.len());
+    eprintln!(
+        "dry-run: launched {} agent(s) across {} fleet(s), waiting {secs}s…",
+        app.agents.len(),
+        app.fleets.len()
+    );
     std::thread::sleep(Duration::from_secs(secs));
 
-    for a in &app.agents {
-        eprintln!("\n── {} ({}) · {} · pid {:?} ──", a.name, a.harness, a.status(), a.session.pid());
-        eprintln!("   worktree: {}", a.worktree.display());
-        let (rows, bytes) = a.session.with_screen(|s| {
-            let c = s.contents();
-            let n = c.lines().filter(|l| !l.trim().is_empty()).count();
-            (n, c.len())
-        });
-        eprintln!("   captured: {rows} non-empty rows, {bytes} bytes");
-        a.session.with_screen(|s| {
-            for line in s.contents().lines().filter(|l| !l.trim().is_empty()).take(6) {
-                eprintln!("   │{line}");
-            }
-        });
+    for fleet in &app.fleets {
+        eprintln!(
+            "\n▸ fleet {}{}",
+            fleet.name,
+            fleet
+                .description
+                .as_ref()
+                .map(|d| format!(" — {d}"))
+                .unwrap_or_default()
+        );
+        for &idx in &fleet.members {
+            let a = &app.agents[idx];
+            let rows = a.session.with_screen(|s| {
+                s.contents().lines().filter(|l| !l.trim().is_empty()).count()
+            });
+            eprintln!(
+                "  {} ({}) · {} · pid {:?} · {} rows · {}",
+                a.name,
+                a.harness,
+                a.status(),
+                a.session.pid(),
+                rows,
+                a.worktree.display()
+            );
+        }
     }
     eprintln!("\ndry-run: killing fleet (Drop guard)…");
-    Ok(()) // App drops -> children killed
+    Ok(())
 }

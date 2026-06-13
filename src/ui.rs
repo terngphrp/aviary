@@ -1,7 +1,8 @@
-//! ratatui rendering: overview (agent list + focused preview) and zoom (full PTY).
+//! ratatui rendering: grouped sidebar (fleets), adaptive grid of live panes,
+//! multi-select indicators, and the broadcast input line.
 
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
@@ -9,43 +10,9 @@ use ratatui::{
 };
 use tui_term::widget::PseudoTerminal;
 
-use crate::app::App;
+use crate::app::{App, View};
 
-const LIST_WIDTH: u16 = 30;
-
-pub struct Panes {
-    pub list: Rect,
-    pub main: Rect,
-    pub status: Rect,
-}
-
-/// Deterministic layout shared by the resize logic (main) and rendering.
-pub fn layout(area: Rect, zoomed: bool) -> Panes {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(0), Constraint::Length(1)])
-        .split(area);
-    let body = rows[0];
-    let status = rows[1];
-
-    if zoomed {
-        Panes {
-            list: Rect::new(area.x, area.y, 0, 0),
-            main: body,
-            status,
-        }
-    } else {
-        let cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Length(LIST_WIDTH), Constraint::Min(0)])
-            .split(body);
-        Panes {
-            list: cols[0],
-            main: cols[1],
-            status,
-        }
-    }
-}
+const LIST_WIDTH: u16 = 32;
 
 /// Content size inside a bordered rect.
 pub fn inner(rect: Rect) -> (u16, u16) {
@@ -55,103 +22,252 @@ pub fn inner(rect: Rect) -> (u16, u16) {
     )
 }
 
-pub fn render(f: &mut Frame, app: &App) {
-    let panes = layout(f.area(), app.zoomed);
-
-    if !app.zoomed {
-        render_list(f, app, panes.list);
+/// (body, optional broadcast-input row, status row).
+pub fn chrome(area: Rect, broadcasting: bool) -> (Rect, Option<Rect>, Rect) {
+    if broadcasting {
+        let r = Layout::vertical([
+            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(area);
+        (r[0], Some(r[1]), r[2])
+    } else {
+        let r = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(area);
+        (r[0], None, r[1])
     }
-    render_main(f, app, panes.main);
-    render_status(f, app, panes.status);
 }
 
-fn render_list(f: &mut Frame, app: &App, area: Rect) {
-    let items: Vec<ListItem> = app
-        .agents
-        .iter()
-        .map(|a| {
-            let (dot, dot_color) = match a.status() {
-                "running" => ("●", Color::Green),
-                _ => ("○", Color::DarkGray),
-            };
-            ListItem::new(Line::from(vec![
-                Span::styled(format!(" {dot} "), Style::default().fg(dot_color)),
-                Span::styled(format!("{:<12}", a.name), Style::default().fg(Color::White)),
+/// Body split for the sidebar view: (list, preview).
+pub fn sidebar_split(body: Rect) -> (Rect, Rect) {
+    let r = Layout::horizontal([Constraint::Length(LIST_WIDTH), Constraint::Min(0)]).split(body);
+    (r[0], r[1])
+}
+
+fn grid_dims(n: usize) -> (usize, usize) {
+    match n {
+        0 | 1 => (1, 1),
+        2 => (1, 2),
+        3 => (1, 3),
+        4 => (2, 2),
+        5 | 6 => (2, 3),
+        7..=9 => (3, 3),
+        _ => {
+            let cols = (n as f64).sqrt().ceil() as usize;
+            let rows = n.div_ceil(cols);
+            (rows, cols)
+        }
+    }
+}
+
+/// Tile `area` into `n` panes: 1=full, 2=L/R, 3=row, 4=2x2, then sqrt grid.
+pub fn grid_rects(area: Rect, n: usize) -> Vec<Rect> {
+    if n <= 1 {
+        return vec![area];
+    }
+    let (rows, cols) = grid_dims(n);
+    let row_rects = Layout::vertical(vec![Constraint::Fill(1); rows]).split(area);
+    let mut out = Vec::with_capacity(n);
+    'outer: for &row in row_rects.iter() {
+        let col_rects = Layout::horizontal(vec![Constraint::Fill(1); cols]).split(row);
+        for &cell in col_rects.iter() {
+            if out.len() >= n {
+                break 'outer;
+            }
+            out.push(cell);
+        }
+    }
+    out
+}
+
+pub fn render(f: &mut Frame, app: &App) {
+    let (body, input, status) = chrome(f.area(), app.broadcast.is_some());
+
+    match app.view {
+        View::Sidebar => {
+            let (list, preview) = sidebar_split(body);
+            render_sidebar(f, app, list);
+            render_preview(f, app, preview);
+        }
+        View::Grid => render_grid(f, app, body),
+    }
+
+    if let (Some(rect), Some(buf)) = (input, app.broadcast.as_ref()) {
+        render_broadcast_input(f, app, rect, buf);
+    }
+    render_status(f, app, status);
+}
+
+fn agent_dot(status: &str) -> (&'static str, Color) {
+    match status {
+        "running" => ("●", Color::Green),
+        _ => ("○", Color::DarkGray),
+    }
+}
+
+fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
+    let mut items: Vec<ListItem> = Vec::new();
+    let mut focused_row = 0usize;
+
+    for fleet in &app.fleets {
+        // Fleet header.
+        let mut header = vec![Span::styled(
+            format!("▸ {}", fleet.name),
+            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+        )];
+        if let Some(d) = &fleet.description {
+            header.push(Span::styled(
+                format!("  {d}"),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        items.push(ListItem::new(Line::from(header)));
+
+        for &idx in &fleet.members {
+            if idx == app.focused {
+                focused_row = items.len();
+            }
+            let a = &app.agents[idx];
+            let (dot, dot_color) = agent_dot(a.status());
+            let check = if app.selected.contains(&idx) { "◼" } else { "·" };
+            let mut spans = vec![
                 Span::styled(
-                    format!(" {}", a.harness),
-                    Style::default().fg(Color::DarkGray),
+                    format!("  {check} "),
+                    Style::default().fg(if app.selected.contains(&idx) {
+                        Color::Cyan
+                    } else {
+                        Color::DarkGray
+                    }),
                 ),
-            ]))
-        })
-        .collect();
+                Span::styled(dot.to_string(), Style::default().fg(dot_color)),
+                Span::styled(
+                    format!(" {}", a.name),
+                    Style::default().fg(Color::White),
+                ),
+            ];
+            if let Some(d) = &a.description {
+                spans.push(Span::styled(
+                    format!("  {d}"),
+                    Style::default().fg(Color::DarkGray),
+                ));
+            } else {
+                spans.push(Span::styled(
+                    format!("  {}", a.harness),
+                    Style::default().fg(Color::DarkGray),
+                ));
+            }
+            items.push(ListItem::new(Line::from(spans)));
+        }
+    }
 
-    let running = app.agents.iter().filter(|a| a.status() == "running").count();
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(Span::styled(
-            format!(" fleet {}/{} ", running, app.agents.len()),
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-        ));
-
-    // ListState drives auto-scroll: the focused row stays visible no matter how
-    // many agents there are. A fresh state each frame is fine — ratatui recomputes
-    // the scroll offset to keep the selection in view.
+    let title = format!(" fleets · {} selected ", app.selected_count());
+    let block = Block::default().borders(Borders::ALL).title(Span::styled(
+        title,
+        Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+    ));
     let list = List::new(items).block(block).highlight_style(
         Style::default()
             .fg(Color::Cyan)
             .add_modifier(Modifier::BOLD | Modifier::REVERSED),
     );
     let mut state = ListState::default();
-    state.select(Some(app.focused));
+    state.select(Some(focused_row));
     f.render_stateful_widget(list, area, &mut state);
 }
 
-fn render_main(f: &mut Frame, app: &App, area: Rect) {
-    let Some(a) = app.focused_agent() else {
+fn pane_block(app: &App, idx: usize, active: bool) -> Block<'static> {
+    let a = &app.agents[idx];
+    let mark = if app.selected.contains(&idx) { "◼ " } else { "" };
+    let title = format!(" {mark}{} · {} · {} ", a.name, a.harness, a.status());
+    let border = if active { Color::Cyan } else { Color::DarkGray };
+    Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .title(Span::styled(
+            title,
+            Style::default()
+                .fg(if active { Color::Cyan } else { Color::Gray })
+                .add_modifier(Modifier::BOLD),
+        ))
+}
+
+fn render_preview(f: &mut Frame, app: &App, area: Rect) {
+    if let Some(&idx) = app.grid_set().first() {
+        let block = pane_block(app, idx, true);
+        app.agents[idx]
+            .session
+            .with_screen(|s| f.render_widget(PseudoTerminal::new(s).block(block), area));
+    } else {
         f.render_widget(
             Paragraph::new("no agents").block(Block::default().borders(Borders::ALL)),
             area,
         );
-        return;
-    };
+    }
+}
 
-    let title = format!(
-        " {} · {} · {} ",
-        a.name,
-        a.harness,
-        a.status()
-    );
-    let block = Block::default().borders(Borders::ALL).title(Span::styled(
-        title,
-        Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-    ));
+fn render_grid(f: &mut Frame, app: &App, body: Rect) {
+    let set = app.grid_set();
+    let rects = grid_rects(body, set.len());
+    let active = app.grid_focus.min(set.len().saturating_sub(1));
+    for (pane, (&rect, &idx)) in rects.iter().zip(&set).enumerate() {
+        let block = pane_block(app, idx, pane == active);
+        app.agents[idx]
+            .session
+            .with_screen(|s| f.render_widget(PseudoTerminal::new(s).block(block), rect));
+    }
+}
 
-    a.session.with_screen(|screen| {
-        f.render_widget(PseudoTerminal::new(screen).block(block), area);
-    });
+fn render_broadcast_input(f: &mut Frame, app: &App, area: Rect, buf: &str) {
+    let n = app.grid_set().len();
+    let line = Line::from(vec![
+        Span::styled(
+            format!(" broadcast → {n} "),
+            Style::default().fg(Color::Black).bg(Color::Yellow),
+        ),
+        Span::raw(" "),
+        Span::styled(buf.to_string(), Style::default().fg(Color::White)),
+        Span::styled("▏", Style::default().fg(Color::Cyan)),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
 }
 
 fn render_status(f: &mut Frame, app: &App, area: Rect) {
     let key = |k: &str| Span::styled(format!(" {k} "), Style::default().fg(Color::Black).bg(Color::Cyan));
     let dim = |s: &str| Span::styled(s.to_string(), Style::default().fg(Color::DarkGray));
 
-    let line = if app.zoomed {
+    let line = if app.broadcast.is_some() {
         Line::from(vec![
-            key("Ctrl+B"),
-            dim(" overview  "),
-            key("Ctrl+Q"),
-            dim(" quit  "),
-            dim("(keys → agent)"),
+            key("Enter"),
+            dim(" send  "),
+            key("Esc"),
+            dim(" cancel"),
         ])
     } else {
-        Line::from(vec![
-            key("↑↓/Tab"),
-            dim(" switch  "),
-            key("Enter/z"),
-            dim(" zoom  "),
-            key("Ctrl+Q"),
-            dim(" quit"),
-        ])
+        match app.view {
+            View::Sidebar => Line::from(vec![
+                key("↑↓/Tab"),
+                dim(" focus  "),
+                key("Space"),
+                dim(" select  "),
+                key("f"),
+                dim(" fleet  "),
+                key("g"),
+                dim(" grid  "),
+                key("b"),
+                dim(" broadcast  "),
+                key("Ctrl+Q"),
+                dim(" quit"),
+            ]),
+            View::Grid => Line::from(vec![
+                key("Tab"),
+                dim(" pane  "),
+                key("Ctrl+B"),
+                dim(" back  "),
+                key("Ctrl+Q"),
+                dim(" quit  "),
+                dim("(keys → agent)"),
+            ]),
+        }
     };
     f.render_widget(Paragraph::new(line), area);
 }

@@ -1,20 +1,41 @@
 # Aviary config — copy to `aviary.toml` and edit.
-# Each [[agents]] launches one harness in its own git worktree cut from `repo`.
-# Worktrees land in ./.aviary/worktrees/<name> on branch aviary/<name>.
+#
+# Agents are grouped into fleets. Each agent runs in its own git worktree
+# (./.aviary/worktrees/<name>, branch aviary/<name>) cut from `repo`.
+#
+# Sidebar: ↑↓/Tab focus · Space select · f select-fleet · g grid · b broadcast · Ctrl+Q quit
+# Grid:    Ctrl+O cycle pane · Ctrl+B back · keys → active agent
 
-[[agents]]
-name = "scout"            # display name + worktree/branch slug (must be unique)
-harness = "claude"        # claude | kimi | grok | shell
-task = "explore the auth module and list risks"   # optional; claude/grok take it as a prompt arg
-repo = "/path/to/your/repo"
+[[fleets]]
+name = "frontend"
+description = "UI refactor pass"
 
-[[agents]]
-name = "builder"
-harness = "grok"
-task = "implement the fix for issue #42"
-repo = "/path/to/your/repo"
+  [[fleets.agents]]
+  name = "ui-scout"
+  harness = "claude"           # claude | kimi | grok | shell
+  description = "map the component tree"
+  task = "list every component that imports the old Button"
+  repo = "/path/to/your/repo"
 
-[[agents]]
-name = "sandbox"
-harness = "shell"         # control case — a plain interactive shell
-repo = "/path/to/your/repo"
+  [[fleets.agents]]
+  name = "ui-builder"
+  harness = "grok"
+  description = "do the migration"
+  task = "migrate callsites to the new Button API"
+  repo = "/path/to/your/repo"
+
+[[fleets]]
+name = "backend"
+description = "API hardening"
+
+  [[fleets.agents]]
+  name = "api-tests"
+  harness = "shell"            # plain interactive shell
+  description = "run the test loop"
+  repo = "/path/to/your/repo"
+
+# Legacy flat form still works (folded into a "default" fleet):
+# [[agents]]
+# name = "solo"
+# harness = "shell"
+# repo = "/path/to/your/repo"
