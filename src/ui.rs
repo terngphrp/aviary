@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph},
+    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Frame,
 };
 use tui_term::widget::PseudoTerminal;
@@ -69,23 +69,14 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
     let items: Vec<ListItem> = app
         .agents
         .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            let focused = i == app.focused;
+        .map(|a| {
             let (dot, dot_color) = match a.status() {
                 "running" => ("●", Color::Green),
                 _ => ("○", Color::DarkGray),
             };
-            let name_style = if focused {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD | Modifier::REVERSED)
-            } else {
-                Style::default().fg(Color::White)
-            };
             ListItem::new(Line::from(vec![
                 Span::styled(format!(" {dot} "), Style::default().fg(dot_color)),
-                Span::styled(format!("{:<12}", a.name), name_style),
+                Span::styled(format!("{:<12}", a.name), Style::default().fg(Color::White)),
                 Span::styled(
                     format!(" {}", a.harness),
                     Style::default().fg(Color::DarkGray),
@@ -94,13 +85,25 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
 
+    let running = app.agents.iter().filter(|a| a.status() == "running").count();
     let block = Block::default()
         .borders(Borders::ALL)
         .title(Span::styled(
-            " fleet ",
+            format!(" fleet {}/{} ", running, app.agents.len()),
             Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
         ));
-    f.render_widget(List::new(items).block(block), area);
+
+    // ListState drives auto-scroll: the focused row stays visible no matter how
+    // many agents there are. A fresh state each frame is fine — ratatui recomputes
+    // the scroll offset to keep the selection in view.
+    let list = List::new(items).block(block).highlight_style(
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+    );
+    let mut state = ListState::default();
+    state.select(Some(app.focused));
+    f.render_stateful_widget(list, area, &mut state);
 }
 
 fn render_main(f: &mut Frame, app: &App, area: Rect) {
