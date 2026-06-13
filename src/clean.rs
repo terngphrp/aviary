@@ -251,10 +251,10 @@ fn kill_targets_now(targets: &[registry::Entry]) {
     use nix::sys::signal::{killpg, Signal};
     use nix::unistd::Pid;
 
-    let alive = |pid: u32| -> bool {
-        // signal 0 = existence probe
-        nix::sys::signal::kill(Pid::from_raw(pid as i32), None).is_ok()
-    };
+    // Existence probe on the whole GROUP (signal None), not just the leader: the
+    // leader (claude) may have exited while grandchildren (node/python) still run
+    // under the same pgid — those still need the SIGKILL.
+    let group_alive = |pid: u32| -> bool { killpg(Pid::from_raw(pid as i32), None).is_ok() };
 
     for t in targets {
         if t.pid > 1 {
@@ -270,7 +270,7 @@ fn kill_targets_now(targets: &[registry::Entry]) {
         std::thread::sleep(Duration::from_millis(50));
     }
     for t in targets {
-        if t.pid > 1 && alive(t.pid) {
+        if t.pid > 1 && group_alive(t.pid) {
             let _ = killpg(Pid::from_raw(t.pid as i32), Signal::SIGKILL);
             println!("  SIGKILL -> group {} ({})", t.pid, t.name);
         }
@@ -381,10 +381,14 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
     }
 
     // Step 1 (apply): remove each stale worktree + its branch, then prune.
+    // Track only the worktrees we ACTUALLY removed — a failed removal must not
+    // drop its registry entry, or the orphan would become unkillable next run.
+    let mut removed_paths: Vec<PathBuf> = Vec::new();
     for wt in &stale {
         let path_str = wt.path.to_string_lossy().to_string();
         if git_ok(&root, &["worktree", "remove", "--force", &path_str]) {
             println!("removed worktree {}", wt.path.display());
+            removed_paths.push(wt.path.clone());
         } else {
             eprintln!("warn: could not remove worktree {}", wt.path.display());
             continue;
@@ -397,7 +401,7 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
             }
         }
     }
-    if !stale.is_empty() {
+    if !removed_paths.is_empty() {
         git_ok(&root, &["worktree", "prune"]);
         println!("pruned worktree metadata");
     }
@@ -415,7 +419,6 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
             );
         }
     }
-    let removed_paths: Vec<PathBuf> = stale.iter().map(|w| w.path.clone()).collect();
     registry::forget_worktrees(&root, &removed_paths);
 
     Ok(())

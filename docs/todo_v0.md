@@ -58,6 +58,17 @@
 - [x] **verify เชิงฟังก์ชัน (headless)** — kill-tree ฆ่าทั้ง process-group จริง: agent spawn grandchild (backgrounded sleep) → หลัง aviary kill ทั้งลูก+หลานตาย (killpg ถึง pgid==childpid) → see `09-verification-runbook.md` §A
 - [ ] **TTY pass (human)** — render/keys/resize, triage banner, `c` change-log, grid spatial nav, bus-log panel, persist-on-exit, claude/grok ตัวจริง spawn node/python แล้ว Ctrl+Q ไม่เหลือ orphan
 
+## Follow-ups จาก code review (2026-06-13) — ไม่บล็อก แต่ควรเก็บ
+- [x] `forget_worktrees` ลบ registry เฉพาะ worktree ที่ลบสำเร็จจริง (กัน registry corruption ตอน partial fail)
+- [x] `kill_targets_now` SIGKILL probe ทั้ง group (killpg signal None) ไม่ใช่แค่ leader (กันหลานรอด)
+- [ ] **HIGH** `terminate_tree` block TUI event loop ได้ถึง 4s (kill บน main thread) → ย้ายไป background thread หรือลด grace สำหรับ interactive kill (`pty.rs`/`app.rs`)
+- [ ] **HIGH** `render_buslog` อ่านไฟล์ทุก frame + ใช้ `current_dir()` (ผิด dir ถ้า cwd เปลี่ยน) → ส่ง `&App`/base accessor + throttle (`ui.rs`)
+- [ ] **MED** `save_layout` เขียน `CWD/aviary.toml` เสมอ ไม่ใช่ path ที่โหลดมา (ถ้าโหลดจาก `~/.config`) → เก็บ resolved config path ใน App
+- [ ] **MED** clean grace 500ms vs pty 4s ไม่ตรงกัน → config/comment
+- [ ] **MED** `terminate_tree` ถูกเรียกซ้ำตอน kill()+Drop → เพิ่ม `terminated: bool` short-circuit (`pty.rs`)
+- [ ] **MED** PID-reuse window ระหว่าง snapshot กับ kill → re-check cwd ตอน kill
+- [ ] **LOW** harness `--allowedTools` comment ไม่แม่น; shutdown poll overshoot 1 interval; `System::new_all()` cost
+
 ## v0.4 — Accurate state (ถ้า heuristic ไม่พอ)
 - [ ] control channel จริง: `claude --output-format stream-json` parse event → state แม่น (แทน heuristic stall)
 - [ ] `kimi acp` (ACP/JSON-RPC) ถ้าคุ้ม
