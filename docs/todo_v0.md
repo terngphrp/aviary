@@ -81,13 +81,12 @@
 - [ ] (ถ้าอยากได้จริง) headless mode **opt-in ต่อ agent** สำหรับ grok/kimi — render event stream เอง; งานใหญ่, รอจนจำเป็น
 - [ ] `trait Harness` — **ยัง defer** (ADR-003): มี control channel เดียว (claude hooks), provider อื่นไม่มี hooks → ยัง generalize ไม่ได้อย่างซื่อสัตย์
 
-## ไอเดียค้าง (ยังไม่ทำ — "ค่อย")
-- **`aviary plan` v2: clarify-before-decompose** (2026-06-13) — ก่อน spawn fleet ให้ plan
-  (1) อ่าน codebase เอง หา context, (2) **สัมภาษณ์ user แบบ grill-me** — ทีละคำถาม พร้อม
-  recommendation, เดิน decision tree, resolve dependency ทีละข้อ จนเข้าใจตรงกัน, (3) แล้วค่อย
-  decompose เป็น fleet ที่เข้าใจงานชัด. ตอนนี้ planner เอา one-liner ไปแตกเลย (zero context →
-  task กว้าง/ทับกันได้). ทำใน `planner.rs` — เพิ่ม interactive interview phase ก่อน `plan()`,
-  อาจใช้ claude แบบ multi-turn / ถามผ่าน TUI ก่อนเข้า grid.
+## `aviary plan` v2: clarify-before-decompose ✅ (2026-06-13) · verified end-to-end
+- [x] `planner::clarify_and_plan` — interview loop: claude อ่าน codebase (read tools) แล้วถาม
+      user ทีละคำถาม พร้อม recommendation จนเข้าใจ → แล้วค่อย decompose เป็น fleet (`PlannerStep` Ask/Plan, `MAX_ROUNDS`)
+- [x] default = interview เมื่อ stdin เป็น TTY (มีคนตอบ); skip ถ้า `--from`/`--dry-plan`/ไม่ใช่ TTY (skill/script)
+- [x] `--clarify` บังคับเปิด (อ่าน stdin แม้ไม่ใช่ TTY) · `--no-clarify` บังคับปิด · Enter เปล่า = รับ recommendation
+- verified: ถาม claude "add --version flag" → claude อ่าน main.rs จริง (รู้ว่า hand-roll arg parsing) → ถามคำถามอิงโค้ด → plan แม่นกว่า one-shot
 
 ## เลื่อนไป v1+ (ถ้าใช้จริงแล้วยังอยากได้)
 - worktree pool อุ่น ๆ แบบ treehouse (v0 ใช้ worktree ตรง ๆ พอ)

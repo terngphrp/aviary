@@ -14,7 +14,7 @@
 //! Grid keys:    Ctrl+O cycle pane · Ctrl+B back · Ctrl+Q quit · all else → active agent
 //! Broadcast:    type · Enter send (+CR) to selected · Esc cancel
 
-use std::{path::PathBuf, time::Duration};
+use std::{io::IsTerminal, path::PathBuf, time::Duration};
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -353,6 +353,7 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
     let mut harness = "claude".to_string();
     let mut from: Option<PathBuf> = None;
     let mut dry_plan = false;
+    let mut clarify = None; // None = auto (interview iff interactive TTY)
 
     let mut i = 0;
     while i < rest.len() {
@@ -376,6 +377,8 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
                 }
             }
             "--dry-plan" => dry_plan = true,
+            "--clarify" => clarify = Some(true),
+            "--no-clarify" => clarify = Some(false),
             s if !s.starts_with("--") => {
                 if !work.is_empty() {
                     work.push(' ');
@@ -392,10 +395,19 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
         planner::parse_tasks(&txt)?
     } else {
         if work.trim().is_empty() {
-            return Err("usage: aviary plan \"<work>\" [--repo <path>] [--harness <h>] [--from <tasks.json>] [--dry-plan]".into());
+            return Err("usage: aviary plan \"<work>\" [--repo P] [--harness H] [--from F] [--dry-plan] [--clarify|--no-clarify]".into());
         }
-        eprintln!("🪶 planning with claude…");
-        planner::plan(&work, &repo)?
+        // Interview-before-decompose when a human is at the terminal (so claude can
+        // read the code + ask what we actually want first). Skipped for --dry-plan,
+        // when not a TTY (scripted / the aviary-dev skill), or with --no-clarify;
+        // forced on with --clarify.
+        let interview = clarify.unwrap_or_else(|| !dry_plan && std::io::stdin().is_terminal());
+        if interview {
+            planner::clarify_and_plan(&work, &repo)?
+        } else {
+            eprintln!("🪶 planning with claude…");
+            planner::plan(&work, &repo)?
+        }
     };
 
     if dry_plan {

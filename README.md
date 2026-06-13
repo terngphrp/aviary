@@ -182,12 +182,20 @@ navigation; `Ctrl+Q` always quits.
 ```sh
 aviary plan "add input validation to every API handler" [--repo P] [--harness claude]
 aviary plan "..." --dry-plan            # print the decomposition, don't spawn
+aviary plan "..." --no-clarify          # skip the interview, decompose straight away
+aviary plan "..." --clarify             # force the interview even when piped/non-TTY
 aviary plan --from tasks.json           # skip claude, load tasks from a file
 ```
 
-Claude (headless) breaks the work into 2–6 **independent** sub-tasks; aviary spawns one
-agent per task (own worktree + pane, description = what it does) and opens straight into a
-tile-per-task grid. Navigate the panes to see each one work.
+**Clarify before decomposing.** When you run it interactively, `aviary plan` first lets
+claude **read the codebase** and **interview you** — one question at a time, each with a
+recommended answer — until it understands what you actually want. Press Enter alone to
+accept a recommendation. Then it breaks the work into 2–6 **independent** sub-tasks. The
+interview is skipped automatically for `--from`, `--dry-plan`, or when stdin isn't a TTY
+(scripts and the `aviary-dev` skill), so those paths decompose in one shot.
+
+aviary spawns one agent per task (own worktree + pane, description = what it does) and
+opens straight into a tile-per-task grid. Navigate the panes to see each one work.
 
 ---
 
