@@ -1,1 +1,204 @@
-<section id="how-it-works" class="section"><div class="container"><p class="eyebrow">pending</p><p>how-it-works — being built by an aviary agent…</p></div></section>
+<section id="how-it-works" class="section reveal how">
+  <div class="container">
+    <header class="how__head">
+      <p class="eyebrow">How it works</p>
+      <h2 class="section-title">One screen. A flock of agents. Each on its own branch.</h2>
+    </header>
+
+    <!-- ── 1 · The picture is the whole idea ───────────────────── -->
+    <section class="how__block how__block--picture" aria-labelledby="how-picture">
+      <div class="how__prose">
+        <h3 id="how-picture" class="how__h3">
+          <span class="how__h3-index">01</span>
+          The picture is the whole idea
+        </h3>
+        <p>
+          Every cell of the grid is <strong>one agent coding in its own pane</strong> —
+          and that pane is its own <strong>git worktree</strong>, branched straight off
+          your repo. No shared checkout, no stepping on each other.
+        </p>
+        <p>
+          The frame around them is the loop <span class="chip">aviary</span> runs for you:
+          <span class="chip">git status --porcelain</span> to see what each one changed,
+          <span class="chip">cargo check</span> to know it's still safe. When an agent
+          finishes, it <em>surfaces</em> — it rises to the top of your screen and asks for you.
+        </p>
+        <p class="how__note">
+          It's git-native all the way down: every agent lives on its own
+          <span class="chip">aviary/&lt;name&gt;</span> branch.
+        </p>
+      </div>
+
+      <figure class="how__frame" aria-label="A 2×2 grid of agents, each in its own worktree pane, wrapped by the aviary supervision loop">
+        <figcaption class="how__frame-cap">
+          <span class="how__frame-dot"></span> aviary · supervising 4 panes
+        </figcaption>
+        <div class="how__grid" role="presentation">
+          <div class="how__cell">
+            <span class="how__cell-top"><span class="dot dot--running"></span>AGENT-01</span>
+            <span class="how__cell-branch">aviary/api-auth</span>
+          </div>
+          <div class="how__cell how__cell--idle">
+            <span class="how__cell-top"><span class="dot dot--idle"></span>AGENT-02</span>
+            <span class="how__cell-branch">aviary/validators</span>
+          </div>
+          <div class="how__cell">
+            <span class="how__cell-top"><span class="dot dot--running"></span>AGENT-03</span>
+            <span class="how__cell-branch">aviary/db-layer</span>
+          </div>
+          <div class="how__cell how__cell--error">
+            <span class="how__cell-top"><span class="dot dot--error"></span>AGENT-04</span>
+            <span class="how__cell-branch">aviary/handlers</span>
+          </div>
+        </div>
+        <div class="how__loop" role="presentation">
+          <span class="how__loop-step">git status --porcelain</span>
+          <span class="how__loop-arrow">→</span>
+          <span class="how__loop-step">cargo check</span>
+          <span class="how__loop-arrow">→</span>
+          <span class="how__loop-step how__loop-step--surface">surface</span>
+        </div>
+      </figure>
+    </section>
+
+    <!-- ── 2 · Two-channel architecture ────────────────────────── -->
+    <section class="how__block" aria-labelledby="how-channels">
+      <h3 id="how-channels" class="how__h3">
+        <span class="how__h3-index">02</span>
+        Two-channel architecture
+      </h3>
+      <p class="how__block-lede">
+        Aviary keeps what you <em>watch</em> and what it <em>trusts</em> on two separate wires.
+      </p>
+
+      <div class="how__lanes">
+        <article class="how__lane how__lane--watch">
+          <header class="how__lane-head">
+            <span class="how__lane-tag">Watch channel</span>
+            <span class="how__lane-eq">= PTY</span>
+          </header>
+          <p class="how__lane-desc">
+            The visual terminal you see and drive — rendered with
+            <span class="chip">tui-term</span> + <span class="chip">vt100</span>.
+          </p>
+          <ul class="how__lane-list">
+            <li>Pixels for humans, not for parsing.</li>
+            <li>A small render glitch is tolerable.</li>
+            <li>This is the pane you watch and type into.</li>
+          </ul>
+        </article>
+
+        <article class="how__lane how__lane--control">
+          <header class="how__lane-head">
+            <span class="how__lane-tag">Control channel</span>
+            <span class="how__lane-eq">= structured</span>
+          </header>
+          <p class="how__lane-desc">
+            State, routing and audit come from <strong>explicit signals</strong> —
+            never from scraping the screen.
+          </p>
+          <ul class="how__lane-list">
+            <li>Exit codes say done or failed.</li>
+            <li>Lifecycle hooks fire on every transition.</li>
+            <li>The control bus carries every command.</li>
+          </ul>
+        </article>
+      </div>
+
+      <p class="how__takeaway">
+        <span class="how__takeaway-key">Why it matters</span>
+        Mixing the two is how parallel-agent tools get flaky. Keeping them
+        separate is why Aviary's triage can be trusted.
+      </p>
+    </section>
+
+    <!-- ── 3 · Let Claude split the work ───────────────────────── -->
+    <section class="how__block" aria-labelledby="how-plan">
+      <h3 id="how-plan" class="how__h3">
+        <span class="how__h3-index">03</span>
+        Let Claude split the work
+      </h3>
+      <p class="how__block-lede">
+        <span class="chip">aviary plan</span> reads the codebase and interviews you
+        one question at a time — each with a recommended answer, so you can just press
+        <kbd class="how__kbd">Enter</kbd> to accept. Then it breaks the work into
+        <strong>2–6 independent sub-tasks</strong>: one agent + worktree + pane each.
+      </p>
+
+      <pre class="code how__code" tabindex="0"><span class="c-cmd">aviary plan</span> <span class="c-str">"add input validation to every API handler"</span>
+<span class="c-cmd">aviary plan</span> ... <span class="c-flag">--dry-plan</span>        <span class="c-cmt"># print the decomposition, don't spawn</span>
+<span class="c-cmd">aviary plan</span> <span class="c-flag">--from</span> tasks.json   <span class="c-cmt"># skip claude, load tasks from a file</span></pre>
+    </section>
+
+    <!-- ── 4 · The control bus + parallel-dev loop ─────────────── -->
+    <section class="how__block" aria-labelledby="how-bus">
+      <h3 id="how-bus" class="how__h3">
+        <span class="how__h3-index">04</span>
+        The control bus + parallel-dev loop
+      </h3>
+      <p class="how__block-lede">
+        A running cockpit tails <span class="chip">.aviary/control.jsonl</span> and applies
+        <span class="chip">aviary ctl</span> commands live. Because <em>send</em> and
+        <em>broadcast</em> route straight into panes,
+        <strong>agents coordinate through Aviary</strong> — the fleet bus.
+      </p>
+
+      <pre class="code how__code" tabindex="0"><span class="c-cmd">aviary ctl spawn</span>     <span class="c-flag">--name</span> api-auth <span class="c-flag">--agent</span> claude
+<span class="c-cmd">aviary ctl send</span>      <span class="c-flag">--name</span> api-auth <span class="c-str">"rebase onto main"</span>
+<span class="c-cmd">aviary ctl broadcast</span> <span class="c-str">"freeze: tests are running"</span>
+<span class="c-cmd">aviary ctl note</span>      <span class="c-flag">--name</span> api-auth <span class="c-flag">--desc</span> <span class="c-str">"handlers done"</span>
+<span class="c-cmd">aviary ctl state</span>     <span class="c-flag">--name</span> api-auth <span class="c-flag">--state</span> done
+<span class="c-cmd">aviary ctl kill</span>      <span class="c-flag">--name</span> api-auth</pre>
+
+      <p class="how__steps-title">The aviary-dev parallel loop</p>
+      <ol class="how__steps">
+        <li class="how__step">
+          <span class="how__step-num">1</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Decompose</span>
+            the task into disjoint sub-tasks → <span class="chip">tasks.json</span>.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">2</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Launch the cockpit</span>
+            with <span class="chip">aviary plan --from tasks.json</span> so the human watches the panes.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">3</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Coordinate the fleet</span>
+            via <span class="chip">aviary ctl</span> — spawn / send / broadcast / note.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">4</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Verify</span>
+            from each worktree:
+            <span class="chip">git -C .aviary/worktrees/&lt;name&gt; diff --stat</span>.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">5</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Merge</span>
+            the <span class="chip">aviary/&lt;name&gt;</span> branches back one at a time, running tests between.
+          </span>
+        </li>
+      </ol>
+
+      <p class="how__roles">
+        <span class="how__role"><span class="how__role-k">Claude Code</span> = conductor</span>
+        <span class="how__role-sep">·</span>
+        <span class="how__role"><span class="how__role-k">aviary</span> = cockpit + process manager</span>
+        <span class="how__role-sep">·</span>
+        <span class="how__role"><span class="how__role-k">ctl</span> = bus</span>
+        <span class="how__role-sep">·</span>
+        <span class="how__role"><span class="how__role-k">worker agents</span> = the coders</span>
+      </p>
+    </section>
+  </div>
+</section>
