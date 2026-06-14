@@ -1,1 +1,145 @@
-<section id="features" class="section"><div class="container"><p class="eyebrow">pending</p><p>features — being built by an aviary agent…</p></div></section>
+<section id="features" class="section reveal">
+  <div class="container">
+    <header class="features__head">
+      <p class="eyebrow">Features</p>
+      <h2 class="section-title">Everything a cockpit needs, nothing it doesn't</h2>
+      <p class="section-lede">
+        One calm screen that answers three questions: who needs you, what did they
+        change, and what's left to clean up. No daemon, no dashboard sprawl — just
+        the controls that earn their place.
+      </p>
+    </header>
+
+    <div class="bento">
+
+      <!-- THE WEDGE — largest tile -->
+      <article class="tile tile--hero tile--triage">
+        <p class="tile__kicker">triage · the wedge</p>
+        <h3 class="tile__title">One banner answers “who needs me?”</h3>
+        <p class="tile__body">
+          A <span class="chip">N need you</span> banner surfaces the agents waiting on
+          you, most urgent first. Calm tiered colouring does the work: errors and idle
+          agents pop, running ones stay quiet so you can ignore them.
+        </p>
+
+        <div class="triage-demo" role="img"
+             aria-label="Triage banner: 3 agents need you — AGENT-02 errored, AGENT-05 idle, AGENT-01 running quietly">
+          <div class="triage-demo__bar">
+            <span class="triage-demo__count">3</span>
+            <span class="triage-demo__label">need you</span>
+          </div>
+          <ul class="triage-demo__list">
+            <li class="triage-demo__row triage-demo__row--error">
+              <span class="dot dot--error"></span>
+              <span class="triage-demo__name">AGENT-02</span>
+              <span class="triage-demo__state">error</span>
+              <span class="triage-demo__msg">build failed — type mismatch</span>
+            </li>
+            <li class="triage-demo__row triage-demo__row--idle">
+              <span class="dot dot--idle"></span>
+              <span class="triage-demo__name">AGENT-05</span>
+              <span class="triage-demo__state">idle</span>
+              <span class="triage-demo__msg">waiting on your review</span>
+            </li>
+            <li class="triage-demo__row triage-demo__row--running">
+              <span class="dot dot--running"></span>
+              <span class="triage-demo__name">AGENT-01</span>
+              <span class="triage-demo__state">running</span>
+              <span class="triage-demo__msg">tests passing…</span>
+            </li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- EMBEDDED PANES — wide -->
+      <article class="tile tile--wide">
+        <p class="tile__kicker">terminal</p>
+        <h3 class="tile__title">Embedded panes, not log scrapes</h3>
+        <p class="tile__body">
+          Every agent runs full-screen in a PTY rendered inside the TUI
+          (<span class="chip">tui-term</span> + <span class="chip">portable-pty</span> +
+          <span class="chip">vt100</span>). Watch and drive them live — a real terminal,
+          not a tail of stdout.
+        </p>
+      </article>
+
+      <!-- ADAPTIVE GRID -->
+      <article class="tile">
+        <p class="tile__kicker">layout</p>
+        <h3 class="tile__title">Adaptive grid</h3>
+        <p class="tile__body">
+          Tile whatever you select: 1 = full, 2 = split, 3 = row, 4 = 2×2, more =
+          root-grid. Arrow keys move between panes geometrically.
+        </p>
+      </article>
+
+      <!-- MULTI-SELECT + BROADCAST -->
+      <article class="tile">
+        <p class="tile__kicker">control</p>
+        <h3 class="tile__title">Multi-select + broadcast</h3>
+        <p class="tile__body">
+          Tick agents across fleets and send one command to all of them at once —
+          one keystroke, the whole flock.
+        </p>
+      </article>
+
+      <!-- FLEETS -->
+      <article class="tile">
+        <p class="tile__kicker">config</p>
+        <h3 class="tile__title">Fleets</h3>
+        <p class="tile__body">
+          Group agents into named fleets, each with its own description, via
+          <span class="chip">aviary.toml</span>. Legacy flat
+          <span class="chip">[[agents]]</span> still works.
+        </p>
+      </article>
+
+      <!-- ACCURATE STATE — wide -->
+      <article class="tile tile--wide">
+        <p class="tile__kicker">state</p>
+        <h3 class="tile__title">Accurate state, not a 45-second guess</h3>
+        <p class="tile__body">
+          <span class="chip">claude</span> agents self-report lifecycle through injected
+          hooks onto the control bus — <span class="chip">Stop</span>/<span class="chip">Notification</span>
+          → needs you, <span class="chip">SessionStart</span>/<span class="chip">UserPromptSubmit</span>
+          → running — so triage is exact. <span class="chip">grok</span> and
+          <span class="chip">kimi</span> fall back to the silence heuristic.
+        </p>
+      </article>
+
+      <!-- PER-AGENT CHANGE LOG -->
+      <article class="tile">
+        <p class="tile__kicker">audit</p>
+        <h3 class="tile__title">Per-agent change log</h3>
+        <p class="tile__body">
+          <code>git status</code> + <code>diff --stat</code> for every worktree, no manual
+          git. Press <kbd>c</kbd>.
+        </p>
+      </article>
+
+      <!-- PROCESS HYGIENE -->
+      <article class="tile">
+        <p class="tile__kicker">lifecycle</p>
+        <h3 class="tile__title">Process hygiene</h3>
+        <p class="tile__body">
+          Agents are killed by process group on close (SIGTERM → SIGKILL via
+          <span class="chip">nix::killpg</span>) so subprocess trees never orphan. A
+          <span class="chip">Drop</span> guard is the backstop. Daemonless.
+        </p>
+      </article>
+
+      <!-- AVIARY CLEAN -->
+      <article class="tile">
+        <p class="tile__kicker">cleanup</p>
+        <h3 class="tile__title">aviary clean</h3>
+        <p class="tile__body">
+          Reap stale worktrees and — opt-in <span class="chip">--kill-orphans</span> —
+          kill leftover agents, identified by a spawn registry
+          (<span class="chip">.aviary/agents.jsonl</span>). Never an unrelated process
+          that merely shares a cwd.
+        </p>
+      </article>
+
+    </div>
+  </div>
+</section>
