@@ -13,21 +13,16 @@ use crate::config::AgentConfig;
 pub fn build_command(agent: &AgentConfig, cwd: &Path) -> CommandBuilder {
     let mut cmd = match agent.harness.as_str() {
         "claude" => {
-            // Workers run with acceptEdits (file edits auto-accepted) PLUS an
-            // allowlist for the routine dev loop (cargo/git/aviary) so they don't
-            // stall on every Bash prompt. Anything OUTSIDE that loop still prompts,
-            // which the stall/triage path surfaces back to the orchestrator — i.e.
-            // only the genuinely-important decisions escalate to a human.
-            //
-            // `--allowedTools` is variadic: it greedily consumes following args
-            // until the next `--flag`. Putting `--permission-mode` immediately
-            // after it stops that consumption, so the trailing positional task
-            // prompt isn't swallowed into the tool list.
+            // Each worker runs in its own throwaway git worktree, so we let claude
+            // run fully unattended: bypassPermissions means no edit / bash / create
+            // prompt ever stalls a pane on the routine build-and-preview loop. A
+            // human still watches live and can take over, but nothing blocks on a
+            // yes/no the way acceptEdits + a narrow allowlist used to (those only
+            // covered in-worktree edits and cargo/git/aviary, so preview commands
+            // like cp/cat/python3 or writes to /tmp would hang waiting for input).
             let mut c = CommandBuilder::new("claude");
-            c.arg("--allowedTools");
-            c.arg("Bash(cargo *),Bash(git *),Bash(aviary *)");
             c.arg("--permission-mode");
-            c.arg("acceptEdits");
+            c.arg("bypassPermissions");
             // v0.4 control channel: inject lifecycle hooks that self-report state
             // onto the bus (`aviary ctl state`), so triage is accurate instead of
             // guessing from 45s of silence. Passed as a --settings JSON string
