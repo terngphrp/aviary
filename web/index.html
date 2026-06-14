@@ -46,16 +46,628 @@
 
 
   <main id="main">
-    <section id="hero" class="section"><div class="container"><p class="eyebrow">pending</p><p>hero — being built by an aviary agent…</p></div></section>
+    <!-- hero — owned by the hero agent. A calm cockpit for a fleet of AI coding agents. -->
+<section id="hero" class="section reveal">
+  <div class="container hero__grid">
+
+    <!-- ── Intro column ───────────────────────────────────────── -->
+    <div class="hero__intro">
+      <p class="eyebrow">personal-use Rust TUI · git-native · v0.4</p>
+
+      <h1 class="hero__title">
+        <span class="hero__wordmark" aria-label="Aviary">
+          <span class="hero__slash">\git|</span><span class="hero__name">AVIARY</span><span class="hero__slash">\-git.</span>
+        </span>
+        <span class="hero__tagline">A calm cockpit for a fleet of AI&nbsp;coding&nbsp;agents.</span>
+      </h1>
+
+      <p class="section-lede hero__lede">
+        Each agent runs in its own <span class="chip">git worktree</span> + pane —
+        supervise the whole flock from one screen instead of
+        <code class="hero__cd">cd</code>-ing between terminals.
+      </p>
+
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="#install">Install</a>
+        <a class="btn btn--ghost" href="#how-it-works">How it works</a>
+        <a class="hero__github" href="https://github.com" target="_blank" rel="noopener">
+          GitHub <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+
+      <p class="hero__triage" aria-label="At one glance">
+        <span class="dot dot--idle"></span> who needs me
+        <span class="hero__sep" aria-hidden="true">·</span>
+        <span class="dot dot--running"></span> what changed
+        <span class="hero__sep" aria-hidden="true">·</span>
+        <span class="dot dot--error"></span> clean up
+      </p>
+    </div>
+
+    <!-- ── Signature visual: the cockpit, rebuilt in HTML/CSS ──── -->
+    <figure class="hero__cockpit" role="img"
+            aria-label="A cockpit grid of nine AI agents, each in its own git worktree pane: most running quietly, agent 04 idle with 'refactor complete' waiting for review, one merge conflict needing cleanup.">
+
+      <span class="cockpit__code cockpit__top">fn supervise_fleet() -&gt; Result&lt;(), AgentError&gt;</span>
+
+      <span class="cockpit__code cockpit__side cockpit__left">git worktree add --detach</span>
+
+      <div class="cockpit__panes">
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-03</span></span>
+          <code class="pane__code">git fetch --prune</code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-12</span></span>
+          <code class="pane__code"><span class="pane__add">+128</span> <span class="pane__del">−44</span></code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-07</span></span>
+          <code class="pane__code">tests: 36 ok</code>
+        </article>
+
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-19</span></span>
+          <code class="pane__code">impl Supervisor</code>
+        </article>
+        <article class="pane pane--needs">
+          <span class="pane__head"><span class="dot dot--idle"></span><span class="pane__id">AGENT-04</span></span>
+          <code class="pane__code pane__code--flag">refactor complete</code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-22</span></span>
+          <code class="pane__code">build: release</code>
+        </article>
+
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--idle"></span><span class="pane__id">AGENT-11</span></span>
+          <code class="pane__code">awaiting review</code>
+        </article>
+        <article class="pane pane--error">
+          <span class="pane__head"><span class="dot dot--error"></span><span class="pane__id">AGENT-08</span></span>
+          <code class="pane__code">merge conflict</code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-15</span></span>
+          <code class="pane__code">cargo check ✓</code>
+        </article>
+      </div>
+
+      <span class="cockpit__code cockpit__side cockpit__right">git status --porcelain | grep</span>
+
+      <figcaption class="cockpit__code cockpit__bottom">cargo check --quiet &amp;&amp; echo 'stable'</figcaption>
+    </figure>
+
+  </div>
+</section>
 
     <hr class="rule">
-    <section id="features" class="section"><div class="container"><p class="eyebrow">pending</p><p>features — being built by an aviary agent…</p></div></section>
+    <section id="features" class="section reveal">
+  <div class="container">
+    <header class="features__head">
+      <p class="eyebrow">Features</p>
+      <h2 class="section-title">Everything a cockpit needs, nothing it doesn't</h2>
+      <p class="section-lede">
+        One calm screen that answers three questions: who needs you, what did they
+        change, and what's left to clean up. No daemon, no dashboard sprawl — just
+        the controls that earn their place.
+      </p>
+    </header>
+
+    <div class="bento">
+
+      <!-- THE WEDGE — largest tile -->
+      <article class="tile tile--hero tile--triage">
+        <p class="tile__kicker">triage · the wedge</p>
+        <h3 class="tile__title">One banner answers “who needs me?”</h3>
+        <p class="tile__body">
+          A <span class="chip">N need you</span> banner surfaces the agents waiting on
+          you, most urgent first. Calm tiered colouring does the work: errors and idle
+          agents pop, running ones stay quiet so you can ignore them.
+        </p>
+
+        <div class="triage-demo" role="img"
+             aria-label="Triage banner: 3 agents need you — AGENT-02 errored, AGENT-05 idle, AGENT-01 running quietly">
+          <div class="triage-demo__bar">
+            <span class="triage-demo__count">3</span>
+            <span class="triage-demo__label">need you</span>
+          </div>
+          <ul class="triage-demo__list">
+            <li class="triage-demo__row triage-demo__row--error">
+              <span class="dot dot--error"></span>
+              <span class="triage-demo__name">AGENT-02</span>
+              <span class="triage-demo__state">error</span>
+              <span class="triage-demo__msg">build failed — type mismatch</span>
+            </li>
+            <li class="triage-demo__row triage-demo__row--idle">
+              <span class="dot dot--idle"></span>
+              <span class="triage-demo__name">AGENT-05</span>
+              <span class="triage-demo__state">idle</span>
+              <span class="triage-demo__msg">waiting on your review</span>
+            </li>
+            <li class="triage-demo__row triage-demo__row--running">
+              <span class="dot dot--running"></span>
+              <span class="triage-demo__name">AGENT-01</span>
+              <span class="triage-demo__state">running</span>
+              <span class="triage-demo__msg">tests passing…</span>
+            </li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- EMBEDDED PANES — wide -->
+      <article class="tile tile--wide">
+        <p class="tile__kicker">terminal</p>
+        <h3 class="tile__title">Embedded panes, not log scrapes</h3>
+        <p class="tile__body">
+          Every agent runs full-screen in a PTY rendered inside the TUI
+          (<span class="chip">tui-term</span> + <span class="chip">portable-pty</span> +
+          <span class="chip">vt100</span>). Watch and drive them live — a real terminal,
+          not a tail of stdout.
+        </p>
+      </article>
+
+      <!-- ADAPTIVE GRID -->
+      <article class="tile">
+        <p class="tile__kicker">layout</p>
+        <h3 class="tile__title">Adaptive grid</h3>
+        <p class="tile__body">
+          Tile whatever you select: 1 = full, 2 = split, 3 = row, 4 = 2×2, more =
+          root-grid. Arrow keys move between panes geometrically.
+        </p>
+      </article>
+
+      <!-- MULTI-SELECT + BROADCAST -->
+      <article class="tile">
+        <p class="tile__kicker">control</p>
+        <h3 class="tile__title">Multi-select + broadcast</h3>
+        <p class="tile__body">
+          Tick agents across fleets and send one command to all of them at once —
+          one keystroke, the whole flock.
+        </p>
+      </article>
+
+      <!-- FLEETS -->
+      <article class="tile">
+        <p class="tile__kicker">config</p>
+        <h3 class="tile__title">Fleets</h3>
+        <p class="tile__body">
+          Group agents into named fleets, each with its own description, via
+          <span class="chip">aviary.toml</span>. Legacy flat
+          <span class="chip">[[agents]]</span> still works.
+        </p>
+      </article>
+
+      <!-- ACCURATE STATE — wide -->
+      <article class="tile tile--wide">
+        <p class="tile__kicker">state</p>
+        <h3 class="tile__title">Accurate state, not a 45-second guess</h3>
+        <p class="tile__body">
+          <span class="chip">claude</span> agents self-report lifecycle through injected
+          hooks onto the control bus — <span class="chip">Stop</span>/<span class="chip">Notification</span>
+          → needs you, <span class="chip">SessionStart</span>/<span class="chip">UserPromptSubmit</span>
+          → running — so triage is exact. <span class="chip">grok</span> and
+          <span class="chip">kimi</span> fall back to the silence heuristic.
+        </p>
+      </article>
+
+      <!-- PER-AGENT CHANGE LOG -->
+      <article class="tile">
+        <p class="tile__kicker">audit</p>
+        <h3 class="tile__title">Per-agent change log</h3>
+        <p class="tile__body">
+          <code>git status</code> + <code>diff --stat</code> for every worktree, no manual
+          git. Press <kbd>c</kbd>.
+        </p>
+      </article>
+
+      <!-- PROCESS HYGIENE -->
+      <article class="tile">
+        <p class="tile__kicker">lifecycle</p>
+        <h3 class="tile__title">Process hygiene</h3>
+        <p class="tile__body">
+          Agents are killed by process group on close (SIGTERM → SIGKILL via
+          <span class="chip">nix::killpg</span>) so subprocess trees never orphan. A
+          <span class="chip">Drop</span> guard is the backstop. Daemonless.
+        </p>
+      </article>
+
+      <!-- AVIARY CLEAN -->
+      <article class="tile">
+        <p class="tile__kicker">cleanup</p>
+        <h3 class="tile__title">aviary clean</h3>
+        <p class="tile__body">
+          Reap stale worktrees and — opt-in <span class="chip">--kill-orphans</span> —
+          kill leftover agents, identified by a spawn registry
+          (<span class="chip">.aviary/agents.jsonl</span>). Never an unrelated process
+          that merely shares a cwd.
+        </p>
+      </article>
+
+    </div>
+  </div>
+</section>
 
     <hr class="rule">
-    <section id="how-it-works" class="section"><div class="container"><p class="eyebrow">pending</p><p>how-it-works — being built by an aviary agent…</p></div></section>
+    <section id="how-it-works" class="section reveal how">
+  <div class="container">
+    <header class="how__head">
+      <p class="eyebrow">How it works</p>
+      <h2 class="section-title">One screen. A flock of agents. Each on its own branch.</h2>
+    </header>
+
+    <!-- ── 1 · The picture is the whole idea ───────────────────── -->
+    <section class="how__block how__block--picture" aria-labelledby="how-picture">
+      <div class="how__prose">
+        <h3 id="how-picture" class="how__h3">
+          <span class="how__h3-index">01</span>
+          The picture is the whole idea
+        </h3>
+        <p>
+          Every cell of the grid is <strong>one agent coding in its own pane</strong> —
+          and that pane is its own <strong>git worktree</strong>, branched straight off
+          your repo. No shared checkout, no stepping on each other.
+        </p>
+        <p>
+          The frame around them is the loop <span class="chip">aviary</span> runs for you:
+          <span class="chip">git status --porcelain</span> to see what each one changed,
+          <span class="chip">cargo check</span> to know it's still safe. When an agent
+          finishes, it <em>surfaces</em> — it rises to the top of your screen and asks for you.
+        </p>
+        <p class="how__note">
+          It's git-native all the way down: every agent lives on its own
+          <span class="chip">aviary/&lt;name&gt;</span> branch.
+        </p>
+      </div>
+
+      <figure class="how__frame" aria-label="A 2×2 grid of agents, each in its own worktree pane, wrapped by the aviary supervision loop">
+        <figcaption class="how__frame-cap">
+          <span class="how__frame-dot"></span> aviary · supervising 4 panes
+        </figcaption>
+        <div class="how__grid" role="presentation">
+          <div class="how__cell">
+            <span class="how__cell-top"><span class="dot dot--running"></span>AGENT-01</span>
+            <span class="how__cell-branch">aviary/api-auth</span>
+          </div>
+          <div class="how__cell how__cell--idle">
+            <span class="how__cell-top"><span class="dot dot--idle"></span>AGENT-02</span>
+            <span class="how__cell-branch">aviary/validators</span>
+          </div>
+          <div class="how__cell">
+            <span class="how__cell-top"><span class="dot dot--running"></span>AGENT-03</span>
+            <span class="how__cell-branch">aviary/db-layer</span>
+          </div>
+          <div class="how__cell how__cell--error">
+            <span class="how__cell-top"><span class="dot dot--error"></span>AGENT-04</span>
+            <span class="how__cell-branch">aviary/handlers</span>
+          </div>
+        </div>
+        <div class="how__loop" role="presentation">
+          <span class="how__loop-step">git status --porcelain</span>
+          <span class="how__loop-arrow">→</span>
+          <span class="how__loop-step">cargo check</span>
+          <span class="how__loop-arrow">→</span>
+          <span class="how__loop-step how__loop-step--surface">surface</span>
+        </div>
+      </figure>
+    </section>
+
+    <!-- ── 2 · Two-channel architecture ────────────────────────── -->
+    <section class="how__block" aria-labelledby="how-channels">
+      <h3 id="how-channels" class="how__h3">
+        <span class="how__h3-index">02</span>
+        Two-channel architecture
+      </h3>
+      <p class="how__block-lede">
+        Aviary keeps what you <em>watch</em> and what it <em>trusts</em> on two separate wires.
+      </p>
+
+      <div class="how__lanes">
+        <article class="how__lane how__lane--watch">
+          <header class="how__lane-head">
+            <span class="how__lane-tag">Watch channel</span>
+            <span class="how__lane-eq">= PTY</span>
+          </header>
+          <p class="how__lane-desc">
+            The visual terminal you see and drive — rendered with
+            <span class="chip">tui-term</span> + <span class="chip">vt100</span>.
+          </p>
+          <ul class="how__lane-list">
+            <li>Pixels for humans, not for parsing.</li>
+            <li>A small render glitch is tolerable.</li>
+            <li>This is the pane you watch and type into.</li>
+          </ul>
+        </article>
+
+        <article class="how__lane how__lane--control">
+          <header class="how__lane-head">
+            <span class="how__lane-tag">Control channel</span>
+            <span class="how__lane-eq">= structured</span>
+          </header>
+          <p class="how__lane-desc">
+            State, routing and audit come from <strong>explicit signals</strong> —
+            never from scraping the screen.
+          </p>
+          <ul class="how__lane-list">
+            <li>Exit codes say done or failed.</li>
+            <li>Lifecycle hooks fire on every transition.</li>
+            <li>The control bus carries every command.</li>
+          </ul>
+        </article>
+      </div>
+
+      <p class="how__takeaway">
+        <span class="how__takeaway-key">Why it matters</span>
+        Mixing the two is how parallel-agent tools get flaky. Keeping them
+        separate is why Aviary's triage can be trusted.
+      </p>
+    </section>
+
+    <!-- ── 3 · Let Claude split the work ───────────────────────── -->
+    <section class="how__block" aria-labelledby="how-plan">
+      <h3 id="how-plan" class="how__h3">
+        <span class="how__h3-index">03</span>
+        Let Claude split the work
+      </h3>
+      <p class="how__block-lede">
+        <span class="chip">aviary plan</span> reads the codebase and interviews you
+        one question at a time — each with a recommended answer, so you can just press
+        <kbd class="how__kbd">Enter</kbd> to accept. Then it breaks the work into
+        <strong>2–6 independent sub-tasks</strong>: one agent + worktree + pane each.
+      </p>
+
+      <pre class="code how__code" tabindex="0"><span class="c-cmd">aviary plan</span> <span class="c-str">"add input validation to every API handler"</span>
+<span class="c-cmd">aviary plan</span> ... <span class="c-flag">--dry-plan</span>        <span class="c-cmt"># print the decomposition, don't spawn</span>
+<span class="c-cmd">aviary plan</span> <span class="c-flag">--from</span> tasks.json   <span class="c-cmt"># skip claude, load tasks from a file</span></pre>
+    </section>
+
+    <!-- ── 4 · The control bus + parallel-dev loop ─────────────── -->
+    <section class="how__block" aria-labelledby="how-bus">
+      <h3 id="how-bus" class="how__h3">
+        <span class="how__h3-index">04</span>
+        The control bus + parallel-dev loop
+      </h3>
+      <p class="how__block-lede">
+        A running cockpit tails <span class="chip">.aviary/control.jsonl</span> and applies
+        <span class="chip">aviary ctl</span> commands live. Because <em>send</em> and
+        <em>broadcast</em> route straight into panes,
+        <strong>agents coordinate through Aviary</strong> — the fleet bus.
+      </p>
+
+      <pre class="code how__code" tabindex="0"><span class="c-cmd">aviary ctl spawn</span>     <span class="c-flag">--name</span> api-auth <span class="c-flag">--agent</span> claude
+<span class="c-cmd">aviary ctl send</span>      <span class="c-flag">--name</span> api-auth <span class="c-str">"rebase onto main"</span>
+<span class="c-cmd">aviary ctl broadcast</span> <span class="c-str">"freeze: tests are running"</span>
+<span class="c-cmd">aviary ctl note</span>      <span class="c-flag">--name</span> api-auth <span class="c-flag">--desc</span> <span class="c-str">"handlers done"</span>
+<span class="c-cmd">aviary ctl state</span>     <span class="c-flag">--name</span> api-auth <span class="c-flag">--state</span> done
+<span class="c-cmd">aviary ctl kill</span>      <span class="c-flag">--name</span> api-auth</pre>
+
+      <p class="how__steps-title">The aviary-dev parallel loop</p>
+      <ol class="how__steps">
+        <li class="how__step">
+          <span class="how__step-num">1</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Decompose</span>
+            the task into disjoint sub-tasks → <span class="chip">tasks.json</span>.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">2</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Launch the cockpit</span>
+            with <span class="chip">aviary plan --from tasks.json</span> so the human watches the panes.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">3</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Coordinate the fleet</span>
+            via <span class="chip">aviary ctl</span> — spawn / send / broadcast / note.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">4</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Verify</span>
+            from each worktree:
+            <span class="chip">git -C .aviary/worktrees/&lt;name&gt; diff --stat</span>.
+          </span>
+        </li>
+        <li class="how__step">
+          <span class="how__step-num">5</span>
+          <span class="how__step-body">
+            <span class="how__step-lead">Merge</span>
+            the <span class="chip">aviary/&lt;name&gt;</span> branches back one at a time, running tests between.
+          </span>
+        </li>
+      </ol>
+
+      <p class="how__roles">
+        <span class="how__role"><span class="how__role-k">Claude Code</span> = conductor</span>
+        <span class="how__role-sep">·</span>
+        <span class="how__role"><span class="how__role-k">aviary</span> = cockpit + process manager</span>
+        <span class="how__role-sep">·</span>
+        <span class="how__role"><span class="how__role-k">ctl</span> = bus</span>
+        <span class="how__role-sep">·</span>
+        <span class="how__role"><span class="how__role-k">worker agents</span> = the coders</span>
+      </p>
+    </section>
+  </div>
+</section>
 
     <hr class="rule">
-    <section id="install" class="section"><div class="container"><p class="eyebrow">pending</p><p>install — being built by an aviary agent…</p></div></section>
+    <section id="install" class="install section reveal" aria-labelledby="install-heading">
+  <div class="container install__grid">
+
+    <!-- ── Header ─────────────────────────────────────────────── -->
+    <header class="install__head">
+      <p class="eyebrow">Get started</p>
+      <h2 id="install-heading" class="section-title">Install in two commands</h2>
+      <p class="section-lede">
+        Aviary is a single Rust binary. You need a recent Rust toolchain
+        &mdash; it&rsquo;s built on <span class="chip">1.96</span> &mdash; and
+        <span class="chip">git</span>. Nothing else: it bundles no agents and
+        ships no daemon.
+      </p>
+    </header>
+
+    <!-- ── 1. Install ─────────────────────────────────────────── -->
+    <div class="install__step install__step--install">
+      <p class="install__kicker"><span class="install__num">01</span> Build &amp; install</p>
+      <pre class="code" aria-label="Install commands"><span class="c-cmd">git</span> clone <span class="c-str">&lt;repo&gt;</span> ~/Downloads/work/aviary
+<span class="c-cmd">cd</span> ~/Downloads/work/aviary
+<span class="c-cmd">cargo</span> install <span class="c-flag">--path</span> . <span class="c-flag">--bins</span>   <span class="c-cmt"># installs aviary to ~/.cargo/bin</span></pre>
+    </div>
+
+    <!-- ── 2. Quickstart — two paths ──────────────────────────── -->
+    <div class="install__step install__step--quickstart">
+      <p class="install__kicker"><span class="install__num">02</span> Take off &mdash; pick a path</p>
+
+      <div class="path-cards">
+        <article class="path-card">
+          <div class="path-card__top">
+            <span class="path-card__tag">no config</span>
+            <h3 class="path-card__title">One scratch shell</h3>
+          </div>
+          <p class="path-card__body">
+            <code class="chip">cd</code> into any git repo and run aviary with
+            no config. You get a cockpit with a single plain shell pane &mdash;
+            no agent, no tokens spent.
+          </p>
+          <pre class="code code--inline" aria-label="Scratch shell command"><span class="c-cmd">cd</span> my-repo &amp;&amp; <span class="c-cmd">aviary</span></pre>
+        </article>
+
+        <article class="path-card path-card--accent">
+          <div class="path-card__top">
+            <span class="path-card__tag">a full fleet</span>
+            <h3 class="path-card__title">Plan into a flock</h3>
+          </div>
+          <p class="path-card__body">
+            Hand aviary a goal and it clarifies, then decomposes into agents.
+            Each one gets a worktree at
+            <code class="chip">./.aviary/worktrees/&lt;name&gt;</code> on branch
+            <code class="chip">aviary/&lt;name&gt;</code>.
+          </p>
+          <pre class="code code--inline" aria-label="Plan command"><span class="c-cmd">aviary</span> plan <span class="c-str">&quot;add OAuth login&quot;</span></pre>
+        </article>
+      </div>
+    </div>
+
+    <!-- ── 3. Prerequisites — the agent CLIs ──────────────────── -->
+    <div class="install__step install__step--prereq">
+      <p class="install__kicker"><span class="install__num">03</span> Bring your own harnesses</p>
+
+      <div class="prereq-table-wrap" role="region" aria-label="Supported agent harnesses" tabindex="0">
+        <table class="prereq-table">
+          <caption class="prereq-table__caption">
+            Aviary bundles no agents; only the harnesses your config references
+            need to be present, each with its own auth.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Harness</th>
+              <th scope="col">Binary on PATH</th>
+              <th scope="col">What it is</th>
+              <th scope="col">Install</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">claude</span></th>
+              <td data-label="Binary"><code class="chip">claude</code></td>
+              <td data-label="What it is">Anthropic Claude Code</td>
+              <td data-label="Install"><code class="prereq-cmd">npm i -g @anthropic-ai/claude-code</code></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">codex</span></th>
+              <td data-label="Binary"><code class="chip">codex</code></td>
+              <td data-label="What it is">OpenAI Codex CLI</td>
+              <td data-label="Install"><code class="prereq-cmd">npm i -g @openai/codex</code></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">grok</span></th>
+              <td data-label="Binary"><code class="chip">grok</code></td>
+              <td data-label="What it is">xAI Grok CLI</td>
+              <td data-label="Install"><span class="prereq-note">per xAI docs (binary named <code class="chip">grok</code>)</span></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">kimi</span></th>
+              <td data-label="Binary"><code class="chip">kimi</code></td>
+              <td data-label="What it is">Moonshot Kimi CLI</td>
+              <td data-label="Install"><span class="prereq-note">per Moonshot docs (binary named <code class="chip">kimi</code>)</span></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">shell</span></th>
+              <td data-label="Binary"><code class="chip">$SHELL</code></td>
+              <td data-label="What it is">A plain interactive shell <span class="prereq-note">(control case)</span></td>
+              <td data-label="Install"><span class="prereq-note">built in</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ── 4. Status / roadmap ────────────────────────────────── -->
+    <div class="install__step install__step--status">
+      <p class="install__kicker"><span class="install__num">04</span> Where it stands</p>
+
+      <div class="status">
+        <section class="status__col status__col--shipped" aria-labelledby="shipped-h">
+          <h3 id="shipped-h" class="status__title">
+            <span class="status__badge status__badge--shipped">Shipped</span>
+            through v0.4
+          </h3>
+          <ul class="status__list" role="list">
+            <li class="status__item">embedded PTY render</li>
+            <li class="status__item">fleets + adaptive grid + multi-select broadcast</li>
+            <li class="status__item">triage / stall / change-log</li>
+            <li class="status__item">aviary plan (clarify-first)</li>
+            <li class="status__item">aviary ctl control bus</li>
+            <li class="status__item">process-group hygiene + aviary clean</li>
+            <li class="status__item">accurate claude state via lifecycle hooks</li>
+          </ul>
+        </section>
+
+        <section class="status__col status__col--open" aria-labelledby="open-h">
+          <h3 id="open-h" class="status__title">
+            <span class="status__badge status__badge--open">Still open</span>
+          </h3>
+          <ul class="status__list status__list--open" role="list">
+            <li class="status__item">grok / kimi accurate state (no hooks)</li>
+            <li class="status__item">generalized <code class="chip">trait Harness</code></li>
+            <li class="status__item">v1+ warm worktree pool + persisted plans</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ── Page footer (this is the last section) ───────────────── -->
+<footer class="site-footer" aria-label="Site footer">
+  <div class="container site-footer__grid">
+
+    <div class="site-footer__brand">
+      <a class="wordmark" href="#top" aria-label="Aviary — back to top">AVIARY</a>
+      <p class="site-footer__quote">
+        Personal-use scope discipline: if a feature is &ldquo;might use
+        it,&rdquo; it does not go in v0.
+      </p>
+    </div>
+
+    <nav class="site-footer__nav" aria-label="Footer">
+      <a href="https://github.com" rel="noopener">GitHub</a>
+      <a href="#install">Install</a>
+      <a href="#how-it-works">How it works</a>
+    </nav>
+
+    <p class="site-footer__built">
+      <span class="site-footer__built-label">Built with</span>
+      <span class="site-footer__stack">Rust &middot; ratatui &middot; tui-term &middot; portable-pty &middot; vt100 &middot; crossterm</span>
+    </p>
+
+  </div>
+</footer>
 
   </main>
 
