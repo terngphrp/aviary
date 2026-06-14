@@ -1,0 +1,239 @@
+/* ──────────────────────────────────────────────────────────────
+   Base layer — reset, body, shared layout + a small kit of
+   utilities every section reuses (container, eyebrow, section
+   heading, code chip, buttons, the cockpit grid-line backdrop).
+   Section CSS files should lean on these utilities and only add
+   what's truly section-specific.
+   ────────────────────────────────────────────────────────────── */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+* { margin: 0; }
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  letter-spacing: 0.005em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  min-height: 100vh;
+  overflow-x: hidden;
+  /* faint cockpit grid wash over the whole canvas */
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px, 48px 48px;
+  background-position: -1px -1px;
+  /* fade the grid so it reads as texture, not a table */
+  background-blend-mode: overlay;
+  position: relative;
+}
+
+body::before {
+  /* radial vignette so grid lines fade toward the edges */
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(120% 80% at 50% -10%, transparent 40%, var(--bg) 78%),
+    radial-gradient(80% 60% at 80% 0%, var(--mint-glow), transparent 55%);
+  opacity: 0.9;
+}
+
+img { max-width: 100%; height: auto; display: block; }
+
+a {
+  color: var(--link);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+a:hover { color: var(--mint-bright); }
+
+:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+code, kbd, pre, .mono { font-family: var(--font-mono); }
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  line-height: var(--leading-tight);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* ── Layout ──────────────────────────────────────────────────── */
+.container {
+  width: 100%;
+  max-width: var(--maxw);
+  margin-inline: auto;
+  padding-inline: clamp(1.1rem, 0.6rem + 2.5vw, 2.5rem);
+  position: relative;
+  z-index: 1;
+}
+
+.section {
+  padding-block: var(--space-section);
+  position: relative;
+}
+.section--tight { padding-block: clamp(2.5rem, 2rem + 3vw, 5rem); }
+
+/* ── Eyebrow (mono label above headings) ─────────────────────── */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--mint);
+  margin-bottom: var(--space-4);
+}
+.eyebrow::before {
+  content: "";
+  width: 1.6rem;
+  height: 1px;
+  background: var(--mint-deep);
+}
+
+/* ── Section heading + lede ──────────────────────────────────── */
+.section-title {
+  font-size: var(--text-2xl);
+  max-width: 18ch;
+  margin-bottom: var(--space-4);
+}
+.section-lede {
+  font-size: var(--text-lg);
+  color: var(--text-dim);
+  max-width: 56ch;
+  line-height: var(--leading-snug);
+}
+
+/* ── Buttons ─────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 0.7em 1.25em;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease),
+              background var(--dur) var(--ease),
+              border-color var(--dur) var(--ease),
+              box-shadow var(--dur) var(--ease);
+}
+.btn:hover { transform: translateY(-2px); }
+.btn:active { transform: translateY(0); }
+
+.btn--primary {
+  background: var(--mint);
+  color: #0a1119;
+  box-shadow: 0 6px 22px -8px var(--mint-glow);
+}
+.btn--primary:hover {
+  background: var(--mint-bright);
+  color: #0a1119;
+  box-shadow: 0 10px 30px -8px var(--mint-glow);
+}
+.btn--ghost {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--line-bright);
+}
+.btn--ghost:hover {
+  background: var(--surface-2);
+  border-color: var(--mint-deep);
+  color: var(--mint-bright);
+}
+
+/* ── Inline code chip ────────────────────────────────────────── */
+.chip {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.12em 0.45em;
+  border-radius: var(--radius-sm);
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+  color: var(--mint);
+  white-space: nowrap;
+}
+
+/* ── Code block (shared between sections) ────────────────────── */
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-5);
+  overflow-x: auto;
+  color: var(--text-dim);
+  box-shadow: var(--shadow-sm) inset;
+}
+.code .c-cmd  { color: var(--mint); }      /* command / keyword */
+.code .c-flag { color: var(--link); }      /* flags */
+.code .c-cmt  { color: var(--text-muted); font-style: italic; } /* comments */
+.code .c-str  { color: var(--running); }   /* strings */
+
+/* ── Status dot (calm tiered) — used in several sections ─────── */
+.dot {
+  width: 0.62em; height: 0.62em;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+.dot--running { background: var(--running); box-shadow: 0 0 0 3px var(--running-glow); }
+.dot--idle    { background: var(--idle);    box-shadow: 0 0 0 3px var(--idle-glow); }
+.dot--error   { background: var(--error);   box-shadow: 0 0 0 3px var(--error-glow); }
+
+/* ── Section divider (hairline that fades at the ends) ───────── */
+.rule {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(90deg, transparent, var(--line-bright), transparent);
+  margin: 0;
+}
+
+/* ── Reveal-on-scroll (opt-in via .reveal; js adds .is-in) ───── */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity var(--dur-slow) var(--ease),
+              transform var(--dur-slow) var(--ease);
+}
+.reveal.is-in { opacity: 1; transform: none; }
+
+/* ── Accessibility helper ────────────────────────────────────── */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.skip-link {
+  position: absolute; left: var(--space-4); top: -100%;
+  background: var(--mint); color: #0a1119;
+  padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm);
+  z-index: 100; font-family: var(--font-mono); font-size: var(--text-sm);
+  transition: top var(--dur) var(--ease);
+}
+.skip-link:focus { top: var(--space-4); }

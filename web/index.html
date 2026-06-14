@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aviary — a calm cockpit for a fleet of AI coding agents</title>
+  <meta name="description" content="Aviary is a personal-use Rust TUI that supervises a fleet of AI coding agents — claude, codex, grok, kimi or a plain shell — each in its own isolated git worktree. One calm screen answers: who needs me, what did they change, clean up.">
+
+  <meta property="og:title" content="Aviary — a calm cockpit for a fleet of AI coding agents">
+  <meta property="og:description" content="Supervise a flock of coding agents from one screen. Each agent in its own git worktree + pane. Triage, change-log, process hygiene — built in.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/aviary-cockpit.jpg">
+  <meta name="theme-color" content="#0e1622">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <!-- foundation (conductor-owned) -->
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/nav.css">
+  <!-- section styles (one per worker agent) -->
+  <link rel="stylesheet" href="css/hero.css">
+  <link rel="stylesheet" href="css/features.css">
+  <link rel="stylesheet" href="css/how.css">
+  <link rel="stylesheet" href="css/install.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- nav — conductor-owned. Sticky top bar, mono wordmark, anchor links. -->
+<header class="nav" id="top">
+  <div class="container nav__inner">
+    <a class="nav__brand" href="#top" aria-label="Aviary home">
+      <span class="nav__slash">\git|</span><span class="nav__name">AVIARY</span><span class="nav__slash">\-git.</span>
+    </a>
+    <nav class="nav__links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#how-it-works">How it works</a>
+      <a href="#install">Install</a>
+      <a class="nav__cta" href="https://github.com" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+
+  <main id="main">
+    <section id="hero" class="section"><div class="container"><p class="eyebrow">pending</p><p>hero — being built by an aviary agent…</p></div></section>
+
+    <hr class="rule">
+    <section id="features" class="section"><div class="container"><p class="eyebrow">pending</p><p>features — being built by an aviary agent…</p></div></section>
+
+    <hr class="rule">
+    <section id="how-it-works" class="section"><div class="container"><p class="eyebrow">pending</p><p>how-it-works — being built by an aviary agent…</p></div></section>
+
+    <hr class="rule">
+    <section id="install" class="section"><div class="container"><p class="eyebrow">pending</p><p>install — being built by an aviary agent…</p></div></section>
+
+  </main>
+
+  <script src="js/main.js" defer></script>
+</body>
+</html>

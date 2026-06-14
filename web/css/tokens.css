@@ -1,0 +1,98 @@
+/* ──────────────────────────────────────────────────────────────
+   Aviary design tokens — the cockpit palette, derived straight
+   from the logo (deep navy canvas + mint birds + code framing).
+   EVERY section CSS file must consume these vars, never hardcode
+   palette / type / spacing. That is what keeps the page coherent
+   across four independently-built sections.
+   ────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ── Canvas & surfaces (navy, layered) ─────────────────────── */
+  --bg:            #0e1622;   /* page canvas — a touch darker than the logo */
+  --bg-deep:       #0a111b;   /* recessed wells, code blocks */
+  --surface:       #16202f;   /* cards, panes */
+  --surface-2:     #1d2a3d;   /* raised / hover surface */
+  --surface-3:     #25364d;   /* active / selected */
+
+  /* ── Grid lines & borders (the cockpit framing) ────────────── */
+  --line:          #243248;   /* hairline grid, default border */
+  --line-bright:   #36506b;   /* emphasised border / focus ring base */
+
+  /* ── Text ──────────────────────────────────────────────────── */
+  --text:          #dde6f1;   /* primary, cool off-white */
+  --text-dim:      #9fb0c5;   /* secondary */
+  --text-muted:    #6f8197;   /* labels, captions, AGENT-NN tags */
+
+  /* ── Mint — the brand bird/accent ──────────────────────────── */
+  --mint:          #9fd8c8;   /* primary accent (logo bird/wordmark) */
+  --mint-bright:   #bdeaddff; /* hover / highlight */
+  --mint-deep:     #5fa593;   /* pressed / dim mint */
+
+  /* ── Calm tiered status colours (mirror aviary's triage) ───── */
+  --running:       #6bbf8a;   /* running / stable — stays quiet */
+  --idle:          #e3b777;   /* idle / "needs you" — pops, amber */
+  --error:         #df8472;   /* error — pops, soft red */
+  --link:          #7fc0dd;   /* links / secondary bird-cyan */
+
+  /* status glows (used sparingly for tier emphasis) */
+  --running-glow:  color-mix(in oklab, var(--running) 22%, transparent);
+  --idle-glow:     color-mix(in oklab, var(--idle) 26%, transparent);
+  --error-glow:    color-mix(in oklab, var(--error) 26%, transparent);
+  --mint-glow:     color-mix(in oklab, var(--mint) 20%, transparent);
+
+  /* ── Typography ────────────────────────────────────────────── */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono:    "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-body:    ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* fluid type scale */
+  --text-xs:    clamp(0.72rem, 0.69rem + 0.12vw, 0.8rem);
+  --text-sm:    clamp(0.82rem, 0.78rem + 0.18vw, 0.92rem);
+  --text-base:  clamp(0.95rem, 0.9rem + 0.25vw, 1.06rem);
+  --text-lg:    clamp(1.1rem, 1rem + 0.5vw, 1.35rem);
+  --text-xl:    clamp(1.4rem, 1.15rem + 1.1vw, 2rem);
+  --text-2xl:   clamp(1.9rem, 1.4rem + 2.2vw, 3rem);
+  --text-hero:  clamp(2.9rem, 1.6rem + 6vw, 6.5rem);
+
+  --leading-tight: 1.08;
+  --leading-snug:  1.32;
+  --leading-body:  1.62;
+  --tracking-wide: 0.16em;   /* mono labels / eyebrows */
+
+  /* ── Spacing & rhythm ──────────────────────────────────────── */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+  --space-section: clamp(4rem, 3rem + 6vw, 9rem);
+
+  --maxw:        1200px;
+  --maxw-narrow: 820px;
+
+  /* ── Radius, shadow, motion ────────────────────────────────── */
+  --radius-sm: 6px;
+  --radius:    10px;
+  --radius-lg: 16px;
+
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
+  --shadow:    0 8px 28px -12px rgba(0,0,0,0.6);
+  --shadow-lg: 0 24px 60px -20px rgba(0,0,0,0.7);
+
+  --dur-fast:   140ms;
+  --dur:        260ms;
+  --dur-slow:   520ms;
+  --ease:       cubic-bezier(0.16, 1, 0.3, 1);   /* ease-out-expo */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

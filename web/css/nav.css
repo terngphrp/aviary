@@ -1,0 +1,52 @@
+/* nav — conductor-owned sticky header. */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  backdrop-filter: blur(12px);
+  background: color-mix(in oklab, var(--bg) 78%, transparent);
+  border-bottom: 1px solid var(--line);
+}
+.nav__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 60px;
+}
+.nav__brand {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--text-base);
+  color: var(--text);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.nav__brand:hover { color: var(--text); }
+.nav__slash { color: var(--text-muted); }
+.nav__name {
+  color: var(--mint);
+  border-bottom: 2px solid var(--mint-deep);
+  padding-bottom: 1px;
+}
+.nav__links {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.9rem, 0.4rem + 1.5vw, 1.9rem);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.nav__links a { color: var(--text-dim); }
+.nav__links a:hover { color: var(--mint-bright); }
+.nav__cta {
+  color: var(--mint) !important;
+  border: 1px solid var(--line-bright);
+  padding: 0.4em 0.9em;
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.nav__cta:hover { border-color: var(--mint-deep); background: var(--surface); }
+
+@media (max-width: 640px) {
+  .nav__links a:not(.nav__cta) { display: none; }
+}
