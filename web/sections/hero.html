@@ -1,1 +1,94 @@
-<section id="hero" class="section"><div class="container"><p class="eyebrow">pending</p><p>hero — being built by an aviary agent…</p></div></section>
+<!-- hero — owned by the hero agent. A calm cockpit for a fleet of AI coding agents. -->
+<section id="hero" class="section reveal">
+  <div class="container hero__grid">
+
+    <!-- ── Intro column ───────────────────────────────────────── -->
+    <div class="hero__intro">
+      <p class="eyebrow">personal-use Rust TUI · git-native · v0.4</p>
+
+      <h1 class="hero__title">
+        <span class="hero__wordmark" aria-label="Aviary">
+          <span class="hero__slash">\git|</span><span class="hero__name">AVIARY</span><span class="hero__slash">\-git.</span>
+        </span>
+        <span class="hero__tagline">A calm cockpit for a fleet of AI&nbsp;coding&nbsp;agents.</span>
+      </h1>
+
+      <p class="section-lede hero__lede">
+        Each agent runs in its own <span class="chip">git worktree</span> + pane —
+        supervise the whole flock from one screen instead of
+        <code class="hero__cd">cd</code>-ing between terminals.
+      </p>
+
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="#install">Install</a>
+        <a class="btn btn--ghost" href="#how-it-works">How it works</a>
+        <a class="hero__github" href="https://github.com" target="_blank" rel="noopener">
+          GitHub <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+
+      <p class="hero__triage" aria-label="At one glance">
+        <span class="dot dot--idle"></span> who needs me
+        <span class="hero__sep" aria-hidden="true">·</span>
+        <span class="dot dot--running"></span> what changed
+        <span class="hero__sep" aria-hidden="true">·</span>
+        <span class="dot dot--error"></span> clean up
+      </p>
+    </div>
+
+    <!-- ── Signature visual: the cockpit, rebuilt in HTML/CSS ──── -->
+    <figure class="hero__cockpit" role="img"
+            aria-label="A cockpit grid of nine AI agents, each in its own git worktree pane: most running quietly, agent 04 idle with 'refactor complete' waiting for review, one merge conflict needing cleanup.">
+
+      <span class="cockpit__code cockpit__top">fn supervise_fleet() -&gt; Result&lt;(), AgentError&gt;</span>
+
+      <span class="cockpit__code cockpit__side cockpit__left">git worktree add --detach</span>
+
+      <div class="cockpit__panes">
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-03</span></span>
+          <code class="pane__code">git fetch --prune</code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-12</span></span>
+          <code class="pane__code"><span class="pane__add">+128</span> <span class="pane__del">−44</span></code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-07</span></span>
+          <code class="pane__code">tests: 36 ok</code>
+        </article>
+
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-19</span></span>
+          <code class="pane__code">impl Supervisor</code>
+        </article>
+        <article class="pane pane--needs">
+          <span class="pane__head"><span class="dot dot--idle"></span><span class="pane__id">AGENT-04</span></span>
+          <code class="pane__code pane__code--flag">refactor complete</code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-22</span></span>
+          <code class="pane__code">build: release</code>
+        </article>
+
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--idle"></span><span class="pane__id">AGENT-11</span></span>
+          <code class="pane__code">awaiting review</code>
+        </article>
+        <article class="pane pane--error">
+          <span class="pane__head"><span class="dot dot--error"></span><span class="pane__id">AGENT-08</span></span>
+          <code class="pane__code">merge conflict</code>
+        </article>
+        <article class="pane">
+          <span class="pane__head"><span class="dot dot--running"></span><span class="pane__id">AGENT-15</span></span>
+          <code class="pane__code">cargo check ✓</code>
+        </article>
+      </div>
+
+      <span class="cockpit__code cockpit__side cockpit__right">git status --porcelain | grep</span>
+
+      <figcaption class="cockpit__code cockpit__bottom">cargo check --quiet &amp;&amp; echo 'stable'</figcaption>
+    </figure>
+
+  </div>
+</section>

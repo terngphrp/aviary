@@ -1,1 +1,251 @@
-/* hero.css — owned by the hero agent */
+/* ──────────────────────────────────────────────────────────────
+   hero.css — owned by the hero agent.
+   Two columns: an editorial intro on the left, and the signature
+   cockpit (a CSS-grid recreation of the logo) on the right.
+   All palette / type / spacing comes from tokens.css; selectors
+   stay scoped under #hero / .hero so nothing leaks.
+   ────────────────────────────────────────────────────────────── */
+
+#hero {
+  /* a little extra breathing room under the sticky nav */
+  padding-block: clamp(3rem, 2rem + 5vw, 7rem) var(--space-section);
+  overflow: clip;
+}
+
+.hero__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(2.5rem, 1.5rem + 5vw, 5rem);
+  align-items: center;
+}
+
+@media (min-width: 920px) {
+  .hero__grid {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  }
+}
+
+/* ── Intro column ─────────────────────────────────────────────── */
+.hero__intro { min-width: 0; }
+
+.hero__title {
+  font-size: var(--text-hero);
+  margin-bottom: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.5rem, 0.3rem + 0.8vw, 1rem);
+}
+
+.hero__wordmark {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.hero__slash { color: var(--text-muted); }
+.hero__name {
+  color: var(--mint);
+  border-bottom: 0.07em solid var(--mint-deep);
+  padding-bottom: 0.04em;
+}
+
+.hero__tagline {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(1.25rem, 0.9rem + 1.6vw, 2.1rem);
+  line-height: var(--leading-snug);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  max-width: 18ch;
+}
+
+.hero__lede {
+  margin-bottom: var(--space-6);
+  max-width: 48ch;
+}
+.hero__cd {
+  font-family: var(--font-mono);
+  color: var(--mint);
+  font-size: 0.92em;
+}
+
+/* ── CTA row ──────────────────────────────────────────────────── */
+.hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.hero__github {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+  padding: 0.4em 0.2em;
+}
+.hero__github:hover { color: var(--mint-bright); }
+
+/* ── At-a-glance triage strip ─────────────────────────────────── */
+.hero__triage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.hero__triage .dot { margin-right: 0.1em; }
+.hero__sep { color: var(--line-bright); }
+
+/* ──────────────────────────────────────────────────────────────
+   The cockpit — logo rebuilt as a framed grid.
+   3×3 grid of agent panes, wrapped in mono "edge code" on all
+   four sides (top/bottom horizontal, left/right vertical).
+   ────────────────────────────────────────────────────────────── */
+.hero__cockpit {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1.6em minmax(0, 1fr) 1.6em;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  padding: clamp(0.9rem, 0.5rem + 1.5vw, 1.6rem);
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--surface) 0%, var(--bg-deep) 100%);
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.cockpit__code {
+  font-family: var(--font-mono);
+  font-size: clamp(0.6rem, 0.5rem + 0.5vw, 0.82rem);
+  color: var(--mint-deep);
+  letter-spacing: 0.02em;
+  opacity: 0.92;
+}
+
+.cockpit__top {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cockpit__bottom {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* vertical edge labels */
+.cockpit__side {
+  grid-row: 2;
+  align-self: center;
+  justify-self: center;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  max-height: 100%;
+}
+.cockpit__left  { grid-column: 1; transform: rotate(180deg); } /* read bottom→top, like the logo */
+.cockpit__right { grid-column: 3; }
+
+/* ── The 3×3 pane grid ────────────────────────────────────────── */
+.cockpit__panes {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.35rem, 0.2rem + 0.5vw, 0.7rem);
+}
+
+.pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+  padding: clamp(0.45rem, 0.3rem + 0.5vw, 0.7rem);
+  background: color-mix(in oklab, var(--surface) 70%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur) var(--ease),
+              background var(--dur) var(--ease),
+              transform var(--dur) var(--ease);
+}
+.pane:hover {
+  border-color: var(--line-bright);
+  background: var(--surface-2);
+  transform: translateY(-2px);
+}
+
+.pane__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-width: 0;
+}
+.pane__id {
+  font-family: var(--font-mono);
+  font-size: clamp(0.55rem, 0.45rem + 0.4vw, 0.72rem);
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane__code {
+  font-family: var(--font-mono);
+  font-size: clamp(0.6rem, 0.5rem + 0.5vw, 0.8rem);
+  color: var(--text-dim);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane__code--flag { color: var(--idle); }
+.pane__add { color: var(--running); }
+.pane__del { color: var(--error); }
+
+/* ── States: the two panes that "need you", plus the error one ── */
+.pane--needs {
+  position: relative;
+  border-color: var(--idle);
+  background: color-mix(in oklab, var(--idle) 8%, var(--surface));
+}
+.pane--needs::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid var(--idle);
+  pointer-events: none;
+  opacity: 0.2;
+  animation: heroPanePulse 2.6s var(--ease) infinite;
+}
+.pane--error {
+  border-color: color-mix(in oklab, var(--error) 55%, var(--line));
+  background: color-mix(in oklab, var(--error) 7%, var(--surface));
+}
+
+@keyframes heroPanePulse {
+  0%, 100% { opacity: 0.16; transform: scale(1); }
+  50%      { opacity: 0.6;  transform: scale(1.015); }
+}
+
+/* ── Responsive: drop the pane grid to 2 cols on the narrowest ── */
+@media (max-width: 380px) {
+  .cockpit__panes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero__cockpit { grid-template-columns: 1.2em minmax(0, 1fr) 1.2em; }
+}
