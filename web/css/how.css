@@ -1,1 +1,365 @@
-/* how.css — owned by the how agent */
+/* ──────────────────────────────────────────────────────────────
+   how.css — owned by the how agent.
+   The conceptual heart of the page: navy + mint cockpit, monospace
+   framing, real diagrams over prose. Every selector is scoped under
+   .how / #how-it-works so it can never leak into a sibling section.
+   ────────────────────────────────────────────────────────────── */
+
+/* ── Vertical rhythm between the four sub-blocks ──────────────── */
+.how__head {
+  max-width: 62ch;
+}
+.how__block {
+  margin-top: var(--space-8);
+  min-width: 0;
+}
+.how__block:first-of-type {
+  margin-top: var(--space-7);
+}
+
+.how .how__h3 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-xl);
+  color: var(--text);
+  margin-bottom: var(--space-4);
+}
+.how__h3-index {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--mint);
+  padding: 0.15em 0.5em;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  flex: none;
+}
+
+.how__block-lede {
+  font-size: var(--text-lg);
+  color: var(--text-dim);
+  line-height: var(--leading-snug);
+  max-width: 64ch;
+  margin-bottom: var(--space-5);
+}
+.how p { color: var(--text-dim); }
+.how strong { color: var(--text); font-weight: 600; }
+.how em { color: var(--mint-bright); font-style: normal; }
+.how .how__prose p + p { margin-top: var(--space-3); }
+
+/* ── 1 · The picture — prose + framed grid diagram ───────────── */
+.how__block--picture {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: clamp(var(--space-5), 1.5rem + 2vw, var(--space-7));
+  align-items: center;
+}
+.how__prose { min-width: 0; }
+.how__prose p { max-width: 52ch; }
+.how__note {
+  margin-top: var(--space-4);
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--mint-deep);
+  color: var(--text-dim);
+}
+
+/* the cockpit frame holding the agent grid */
+.how__frame {
+  min-width: 0;
+  margin: 0;
+  background:
+    linear-gradient(var(--bg-deep), var(--bg-deep)) padding-box,
+    linear-gradient(160deg, var(--line-bright), var(--line)) border-box;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow);
+}
+.how__frame-cap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: var(--space-3);
+}
+.how__frame-dot {
+  width: 0.5em; height: 0.5em; border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 0 3px var(--mint-glow);
+  flex: none;
+}
+.how__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+.how__cell {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  transition: transform var(--dur) var(--ease),
+              border-color var(--dur) var(--ease);
+}
+.how__cell:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-bright);
+}
+.how__cell--idle  { border-color: color-mix(in oklab, var(--idle) 40%, var(--line)); }
+.how__cell--error { border-color: color-mix(in oklab, var(--error) 40%, var(--line)); }
+.how__cell-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.how__cell-branch {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--mint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.how__loop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--line);
+}
+.how__loop-step {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.2em 0.55em;
+}
+.how__loop-step--surface {
+  color: #0a1119;
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 600;
+}
+.how__loop-arrow { color: var(--text-muted); flex: none; }
+
+/* ── 2 · Two-channel architecture — side-by-side lanes ───────── */
+.how__lanes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.how__lane {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  position: relative;
+  overflow: hidden;
+}
+.how__lane::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+}
+.how__lane--watch::before   { background: var(--link); }
+.how__lane--control::before { background: var(--mint); }
+.how__lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.how__lane-tag {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.how__lane-eq {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.how__lane--watch   .how__lane-eq { color: var(--link); }
+.how__lane--control .how__lane-eq { color: var(--mint); }
+.how__lane-desc {
+  color: var(--text-dim);
+  line-height: var(--leading-snug);
+  margin-bottom: var(--space-4);
+}
+.how__lane-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.how__lane-list li {
+  position: relative;
+  padding-left: 1.3em;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+  line-height: var(--leading-snug);
+}
+.how__lane-list li::before {
+  content: "›";
+  position: absolute;
+  left: 0;
+  color: var(--mint-deep);
+}
+
+.how__takeaway {
+  margin-top: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  line-height: var(--leading-snug);
+}
+.how__takeaway-key {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--mint);
+  margin-bottom: var(--space-1);
+}
+
+/* ── 3 + 4 · Code blocks ─────────────────────────────────────── */
+.how__code {
+  margin-top: var(--space-2);
+  max-width: 100%;
+  white-space: pre;
+}
+.how__kbd {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  padding: 0.05em 0.45em;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line-bright);
+  border-bottom-width: 2px;
+  color: var(--text);
+}
+
+/* ── 4 · The designed numbered steps ─────────────────────────── */
+.how__steps-title {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--mint);
+  margin-top: var(--space-6);
+  margin-bottom: var(--space-4);
+}
+.how__steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.how__step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  transition: transform var(--dur) var(--ease),
+              border-color var(--dur) var(--ease);
+}
+.how__step:hover {
+  transform: translateX(3px);
+  border-color: var(--line-bright);
+}
+.how__step-num {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--mint);
+  background: var(--bg-deep);
+  border: 1px solid var(--mint-deep);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--mint-glow);
+}
+.how__step-body {
+  min-width: 0;
+  color: var(--text-dim);
+  line-height: var(--leading-snug);
+  padding-top: 0.15em;
+}
+.how__step-lead {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ── 4 · Roles callout ───────────────────────────────────────── */
+.how__roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(120deg, var(--mint-deep), var(--line)) border-box;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+}
+.how__role { white-space: nowrap; }
+.how__role-k { color: var(--mint); font-weight: 600; }
+.how__role-sep { color: var(--text-muted); }
+
+/* ── Responsive — lanes & diagram stack, rhythm tightens ─────── */
+@media (max-width: 760px) {
+  .how__block--picture { grid-template-columns: 1fr; }
+  .how__lanes { grid-template-columns: 1fr; }
+  .how__roles { gap: var(--space-1) var(--space-2); }
+  .how__role-sep { display: none; }
+  .how__role {
+    white-space: normal;
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .how__grid { grid-template-columns: 1fr; }
+  .how__step { gap: var(--space-3); padding: var(--space-3); }
+}
