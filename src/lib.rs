@@ -8,6 +8,7 @@ pub mod config;
 pub mod control;
 pub mod grid;
 pub mod harness;
+pub mod harvest;
 pub mod keys;
 pub mod planner;
 pub mod pty;

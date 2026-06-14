@@ -96,6 +96,7 @@ fn run() -> aviary::Result<()> {
     match argv.first().map(String::as_str) {
         Some("plan") => return run_plan(&argv[1..]),
         Some("ctl") => return run_ctl(&argv[1..]),
+        Some("harvest") => return aviary::harvest::run_harvest(&argv[1..]),
         Some("clean") => return aviary::clean::run_clean(&argv[1..]),
         _ => {}
     }

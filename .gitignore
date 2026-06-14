@@ -9,3 +9,6 @@ aviary.toml
 
 # OS
 .DS_Store
+
+# Static intro site (local only)
+demo/

@@ -104,10 +104,22 @@ pub fn parse_worktree_list(porcelain: &str) -> Vec<Worktree> {
     out
 }
 
-/// A worktree counts as stale when it lives under the worktrees dir and its
-/// branch sits 0 commits ahead of the base branch (so removing it loses no work).
-pub fn is_stale(wt: &Worktree, worktrees_dir: &Path, commits_ahead: u32) -> bool {
-    under_worktrees(&wt.path, worktrees_dir) && commits_ahead == 0
+/// A worktree counts as stale only when ALL hold: it lives under the worktrees
+/// dir, its branch sits 0 commits ahead of base, AND it has no uncommitted work.
+///
+/// That last clause is the safety guard. `commits_ahead` is computed from
+/// `base..branch` (committed history only), so an agent that wrote a pile of
+/// files but never committed them reads as "0 ahead" — and the old logic would
+/// `git worktree remove --force` it, destroying the work. `has_local_changes`
+/// closes that hole: any uncommitted/untracked output keeps the worktree alive
+/// (harvest it first, then clean).
+pub fn is_stale(
+    wt: &Worktree,
+    worktrees_dir: &Path,
+    commits_ahead: u32,
+    has_local_changes: bool,
+) -> bool {
+    under_worktrees(&wt.path, worktrees_dir) && commits_ahead == 0 && !has_local_changes
 }
 
 // ---- impure helpers (run git / inspect the OS) -----------------------------
@@ -177,6 +189,23 @@ fn commits_ahead(root: &Path, base: &str, wt: &Worktree) -> u32 {
             .unwrap_or(1),
         _ => 1, // if we can't tell, err on the side of keeping it
     }
+}
+
+/// Does this worktree hold uncommitted work that removal would destroy?
+///
+/// Runs `git status --porcelain` *inside* the worktree: any tracked modification,
+/// staged change, or untracked-but-not-ignored file counts as dirty. Ignored junk
+/// (e.g. `target/`) is intentionally excluded — build artifacts must never block a
+/// clean — but an agent's unstaged output (a `demo/` it never committed) is exactly
+/// what we want to protect, and porcelain surfaces it as `?? demo/`.
+fn has_local_changes(wt_path: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(wt_path)
+        .args(["status", "--porcelain"])
+        .output()
+        .map(|o| o.status.success() && !o.stdout.is_empty())
+        .unwrap_or(true) // can't tell -> assume dirty, keep it safe
 }
 
 /// Snapshot every live process keyed by pid; the value is its cwd *if readable*.
@@ -324,8 +353,14 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
             continue;
         }
         let ahead = commits_ahead(&root, &base, wt);
-        if is_stale(wt, &worktrees_dir, ahead) {
+        let dirty = has_local_changes(&wt.path);
+        if is_stale(wt, &worktrees_dir, ahead, dirty) {
             stale.push(wt.clone());
+        } else if dirty {
+            println!(
+                "keep {} (uncommitted work — run `aviary harvest` first)",
+                wt.path.display()
+            );
         } else {
             println!(
                 "keep {} ({} commits ahead of {base})",
@@ -568,7 +603,7 @@ branch refs/heads/task-2";
     }
 
     #[test]
-    fn is_stale_only_when_under_dir_and_zero_ahead() {
+    fn is_stale_only_when_under_dir_zero_ahead_and_clean() {
         let dir = Path::new("/repo/.aviary/worktrees");
         let inside = Worktree {
             path: PathBuf::from("/repo/.aviary/worktrees/task-1"),
@@ -578,11 +613,14 @@ branch refs/heads/task-2";
             path: PathBuf::from("/repo"),
             branch: Some("main".into()),
         };
-        // under the dir, 0 ahead -> stale
-        assert!(is_stale(&inside, dir, 0));
-        // under the dir but has unmerged work -> keep
-        assert!(!is_stale(&inside, dir, 3));
-        // not under the dir, even at 0 ahead -> keep
-        assert!(!is_stale(&outside, dir, 0));
+        // under the dir, 0 ahead, clean -> stale
+        assert!(is_stale(&inside, dir, 0, false));
+        // under the dir, 0 ahead, but uncommitted work -> keep (the safety guard:
+        // commits_ahead is blind to it, so this is the only thing saving the work)
+        assert!(!is_stale(&inside, dir, 0, true));
+        // under the dir but has unmerged commits -> keep
+        assert!(!is_stale(&inside, dir, 3, false));
+        // not under the dir, even at 0 ahead & clean -> keep
+        assert!(!is_stale(&outside, dir, 0, false));
     }
 }
