@@ -1,1 +1,173 @@
-<section id="install" class="section"><div class="container"><p class="eyebrow">pending</p><p>install — being built by an aviary agent…</p></div></section>
+<section id="install" class="install section reveal" aria-labelledby="install-heading">
+  <div class="container install__grid">
+
+    <!-- ── Header ─────────────────────────────────────────────── -->
+    <header class="install__head">
+      <p class="eyebrow">Get started</p>
+      <h2 id="install-heading" class="section-title">Install in two commands</h2>
+      <p class="section-lede">
+        Aviary is a single Rust binary. You need a recent Rust toolchain
+        &mdash; it&rsquo;s built on <span class="chip">1.96</span> &mdash; and
+        <span class="chip">git</span>. Nothing else: it bundles no agents and
+        ships no daemon.
+      </p>
+    </header>
+
+    <!-- ── 1. Install ─────────────────────────────────────────── -->
+    <div class="install__step install__step--install">
+      <p class="install__kicker"><span class="install__num">01</span> Build &amp; install</p>
+      <pre class="code" aria-label="Install commands"><span class="c-cmd">git</span> clone <span class="c-str">&lt;repo&gt;</span> ~/Downloads/work/aviary
+<span class="c-cmd">cd</span> ~/Downloads/work/aviary
+<span class="c-cmd">cargo</span> install <span class="c-flag">--path</span> . <span class="c-flag">--bins</span>   <span class="c-cmt"># installs aviary to ~/.cargo/bin</span></pre>
+    </div>
+
+    <!-- ── 2. Quickstart — two paths ──────────────────────────── -->
+    <div class="install__step install__step--quickstart">
+      <p class="install__kicker"><span class="install__num">02</span> Take off &mdash; pick a path</p>
+
+      <div class="path-cards">
+        <article class="path-card">
+          <div class="path-card__top">
+            <span class="path-card__tag">no config</span>
+            <h3 class="path-card__title">One scratch shell</h3>
+          </div>
+          <p class="path-card__body">
+            <code class="chip">cd</code> into any git repo and run aviary with
+            no config. You get a cockpit with a single plain shell pane &mdash;
+            no agent, no tokens spent.
+          </p>
+          <pre class="code code--inline" aria-label="Scratch shell command"><span class="c-cmd">cd</span> my-repo &amp;&amp; <span class="c-cmd">aviary</span></pre>
+        </article>
+
+        <article class="path-card path-card--accent">
+          <div class="path-card__top">
+            <span class="path-card__tag">a full fleet</span>
+            <h3 class="path-card__title">Plan into a flock</h3>
+          </div>
+          <p class="path-card__body">
+            Hand aviary a goal and it clarifies, then decomposes into agents.
+            Each one gets a worktree at
+            <code class="chip">./.aviary/worktrees/&lt;name&gt;</code> on branch
+            <code class="chip">aviary/&lt;name&gt;</code>.
+          </p>
+          <pre class="code code--inline" aria-label="Plan command"><span class="c-cmd">aviary</span> plan <span class="c-str">&quot;add OAuth login&quot;</span></pre>
+        </article>
+      </div>
+    </div>
+
+    <!-- ── 3. Prerequisites — the agent CLIs ──────────────────── -->
+    <div class="install__step install__step--prereq">
+      <p class="install__kicker"><span class="install__num">03</span> Bring your own harnesses</p>
+
+      <div class="prereq-table-wrap" role="region" aria-label="Supported agent harnesses" tabindex="0">
+        <table class="prereq-table">
+          <caption class="prereq-table__caption">
+            Aviary bundles no agents; only the harnesses your config references
+            need to be present, each with its own auth.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Harness</th>
+              <th scope="col">Binary on PATH</th>
+              <th scope="col">What it is</th>
+              <th scope="col">Install</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">claude</span></th>
+              <td data-label="Binary"><code class="chip">claude</code></td>
+              <td data-label="What it is">Anthropic Claude Code</td>
+              <td data-label="Install"><code class="prereq-cmd">npm i -g @anthropic-ai/claude-code</code></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">codex</span></th>
+              <td data-label="Binary"><code class="chip">codex</code></td>
+              <td data-label="What it is">OpenAI Codex CLI</td>
+              <td data-label="Install"><code class="prereq-cmd">npm i -g @openai/codex</code></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">grok</span></th>
+              <td data-label="Binary"><code class="chip">grok</code></td>
+              <td data-label="What it is">xAI Grok CLI</td>
+              <td data-label="Install"><span class="prereq-note">per xAI docs (binary named <code class="chip">grok</code>)</span></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">kimi</span></th>
+              <td data-label="Binary"><code class="chip">kimi</code></td>
+              <td data-label="What it is">Moonshot Kimi CLI</td>
+              <td data-label="Install"><span class="prereq-note">per Moonshot docs (binary named <code class="chip">kimi</code>)</span></td>
+            </tr>
+            <tr>
+              <th scope="row" data-label="Harness"><span class="harness">shell</span></th>
+              <td data-label="Binary"><code class="chip">$SHELL</code></td>
+              <td data-label="What it is">A plain interactive shell <span class="prereq-note">(control case)</span></td>
+              <td data-label="Install"><span class="prereq-note">built in</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ── 4. Status / roadmap ────────────────────────────────── -->
+    <div class="install__step install__step--status">
+      <p class="install__kicker"><span class="install__num">04</span> Where it stands</p>
+
+      <div class="status">
+        <section class="status__col status__col--shipped" aria-labelledby="shipped-h">
+          <h3 id="shipped-h" class="status__title">
+            <span class="status__badge status__badge--shipped">Shipped</span>
+            through v0.4
+          </h3>
+          <ul class="status__list" role="list">
+            <li class="status__item">embedded PTY render</li>
+            <li class="status__item">fleets + adaptive grid + multi-select broadcast</li>
+            <li class="status__item">triage / stall / change-log</li>
+            <li class="status__item">aviary plan (clarify-first)</li>
+            <li class="status__item">aviary ctl control bus</li>
+            <li class="status__item">process-group hygiene + aviary clean</li>
+            <li class="status__item">accurate claude state via lifecycle hooks</li>
+          </ul>
+        </section>
+
+        <section class="status__col status__col--open" aria-labelledby="open-h">
+          <h3 id="open-h" class="status__title">
+            <span class="status__badge status__badge--open">Still open</span>
+          </h3>
+          <ul class="status__list status__list--open" role="list">
+            <li class="status__item">grok / kimi accurate state (no hooks)</li>
+            <li class="status__item">generalized <code class="chip">trait Harness</code></li>
+            <li class="status__item">v1+ warm worktree pool + persisted plans</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ── Page footer (this is the last section) ───────────────── -->
+<footer class="site-footer" aria-label="Site footer">
+  <div class="container site-footer__grid">
+
+    <div class="site-footer__brand">
+      <a class="wordmark" href="#top" aria-label="Aviary — back to top">AVIARY</a>
+      <p class="site-footer__quote">
+        Personal-use scope discipline: if a feature is &ldquo;might use
+        it,&rdquo; it does not go in v0.
+      </p>
+    </div>
+
+    <nav class="site-footer__nav" aria-label="Footer">
+      <a href="https://github.com" rel="noopener">GitHub</a>
+      <a href="#install">Install</a>
+      <a href="#how-it-works">How it works</a>
+    </nav>
+
+    <p class="site-footer__built">
+      <span class="site-footer__built-label">Built with</span>
+      <span class="site-footer__stack">Rust &middot; ratatui &middot; tui-term &middot; portable-pty &middot; vt100 &middot; crossterm</span>
+    </p>
+
+  </div>
+</footer>
