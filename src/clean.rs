@@ -148,24 +148,6 @@ fn repo_root() -> crate::Result<PathBuf> {
     Ok(root)
 }
 
-/// Pick the base branch to compare against: prefer `main`, fall back to `master`.
-fn base_branch(root: &Path) -> String {
-    for cand in ["main", "master"] {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["rev-parse", "--verify", "--quiet"])
-            .arg(cand)
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if ok {
-            return cand.to_string();
-        }
-    }
-    "main".to_string()
-}
-
 /// Count commits a worktree's branch is ahead of `base` (`base..branch`).
 /// A detached or unknown branch returns 1 (treated as "has work", kept safe).
 fn commits_ahead(root: &Path, base: &str, wt: &Worktree) -> u32 {
@@ -323,7 +305,7 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
 
     let root = repo_root()?;
     let worktrees_dir = root.join(".aviary").join("worktrees");
-    let base = base_branch(&root);
+    let base = crate::worktree::base_branch(&root);
 
     println!(
         "aviary clean{}  repo={}  base={base}",
@@ -354,7 +336,16 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
         }
         let ahead = commits_ahead(&root, &base, wt);
         let dirty = has_local_changes(&wt.path);
-        if is_stale(wt, &worktrees_dir, ahead, dirty) {
+        // A sleeping agent's conversation is tied to this directory; removing
+        // it would leave nothing to wake into.
+        let asleep = wt
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| crate::card::is_asleep(&root, name));
+        if asleep {
+            println!("keep {} (agent is asleep — wake or kill it first)", wt.path.display());
+        } else if is_stale(wt, &worktrees_dir, ahead, dirty) {
             stale.push(wt.clone());
         } else if dirty {
             println!(
@@ -465,6 +456,9 @@ pub fn run_clean(args: &[String]) -> crate::Result<()> {
     }
 
     registry::forget_worktrees(&root, &removed_paths);
+    for name in removed_paths.iter().filter_map(|p| p.file_name()?.to_str()) {
+        crate::card::remove(&root, name);
+    }
 
     Ok(())
 }

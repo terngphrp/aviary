@@ -25,6 +25,10 @@ pub struct AgentConfig {
     pub task: Option<String>,
     /// Path to the git repo we cut an isolated worktree from.
     pub repo: String,
+    /// Shell command the cockpit runs in this agent's worktree when it ends a
+    /// turn (overrides the top-level `check`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -38,6 +42,8 @@ pub struct FleetConfig {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct RawConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    check: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     agents: Vec<AgentConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -48,6 +54,9 @@ struct RawConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub fleets: Vec<FleetConfig>,
+    /// Check command for every agent that doesn't set its own — including
+    /// agents added later over the bus, which can't bring a command with them.
+    pub check: Option<String>,
 }
 
 impl Config {
@@ -91,7 +100,14 @@ impl Config {
             }
         }
 
-        Ok(Config { fleets })
+        Ok(Config { fleets, check: raw.check })
+    }
+
+    /// Just the top-level `check` from a config file, for launches that build
+    /// their fleet some other way (`aviary plan`) but should still be checked.
+    pub fn default_check(path: &Path) -> Option<String> {
+        let text = std::fs::read_to_string(path).ok()?;
+        toml::from_str::<RawConfig>(&text).ok()?.check
     }
 
     /// Serialize the current fleet layout back to `path` as `aviary.toml`.
@@ -100,6 +116,7 @@ impl Config {
     /// `[[agents]]`), so reloading reproduces exactly this `Config`.
     pub fn save(&self, path: &Path) -> crate::Result<()> {
         let raw = RawConfig {
+            check: self.check.clone(),
             agents: Vec::new(),
             fleets: self.fleets.clone(),
         };
@@ -115,7 +132,7 @@ impl Config {
     /// `FleetConfig`/`AgentConfig` values and calls this on exit so that the
     /// in-memory grouping (the `n` key, `aviary plan` fleets) survives a restart.
     pub fn persist(path: &Path, fleets: Vec<FleetConfig>) -> crate::Result<()> {
-        Config { fleets }.save(path)
+        Config { fleets, check: None }.save(path)
     }
 }
 
@@ -212,6 +229,7 @@ repo = "/tmp/repo"
                     description: None,
                     task: None,
                     repo: "/tmp/r".into(),
+                    check: None,
                 },
                 AgentConfig {
                     name: "y".into(),
@@ -219,6 +237,7 @@ repo = "/tmp/repo"
                     description: Some("helper".into()),
                     task: Some("watch logs".into()),
                     repo: "/tmp/r".into(),
+                    check: Some("make test".into()),
                 },
             ],
         }];
@@ -227,6 +246,39 @@ repo = "/tmp/repo"
         let loaded = Config::load(&path).unwrap();
 
         assert_eq!(loaded.fleets, fleets, "persisted runtime grouping must reload identically");
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn top_level_and_per_agent_check_round_trip() {
+        let path = tmp("check");
+        let text = r#"
+check = "cargo check"
+
+[[fleets]]
+name = "alpha"
+
+[[fleets.agents]]
+name = "a1"
+harness = "claude"
+repo = "/tmp/repo"
+check = "cargo test"
+
+[[fleets.agents]]
+name = "a2"
+harness = "claude"
+repo = "/tmp/repo"
+"#;
+        std::fs::write(&path, text).unwrap();
+
+        let c1 = Config::load(&path).unwrap();
+        c1.save(&path).unwrap();
+        let c2 = Config::load(&path).unwrap();
+
+        assert_eq!(c1, c2);
+        assert_eq!(c2.check.as_deref(), Some("cargo check"));
+        assert_eq!(c2.fleets[0].agents[0].check.as_deref(), Some("cargo test"));
+        assert_eq!(c2.fleets[0].agents[1].check, None);
         std::fs::remove_file(&path).ok();
     }
 }

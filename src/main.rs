@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use aviary::{
     app::{App, View},
     config::{AgentConfig, Config, FleetConfig},
+    control::Inbound,
     grid::Dir,
     keys::encode_key,
     planner, ui,
@@ -98,6 +99,8 @@ fn run() -> aviary::Result<()> {
         Some("ctl") => return run_ctl(&argv[1..]),
         Some("harvest") => return aviary::harvest::run_harvest(&argv[1..]),
         Some("clean") => return aviary::clean::run_clean(&argv[1..]),
+        Some("guard") => return aviary::guard::run_guard(&argv[1..]),
+        Some("statusline") => return aviary::statusline::run(&argv[1..], &ctl_base()),
         _ => {}
     }
 
@@ -171,8 +174,10 @@ fn default_config(base: &std::path::Path) -> Config {
                 description: Some("scratch shell — add agents with n / aviary ctl spawn".to_string()),
                 task: None,
                 repo: base.display().to_string(),
+                check: None,
             }],
         }],
+        check: None,
     }
 }
 
@@ -214,6 +219,10 @@ fn run_tui(
     let (body, _, _) = ui::chrome(area, false);
     let (spawn_cols, spawn_rows) = ui::inner(body);
 
+    // Inbound control channel (`aviary ctl ...` / the bus). Opened before the
+    // agents launch so their first state hooks aren't missed.
+    let mut control = aviary::control::ControlTail::open(&base)?;
+
     let mut app = App::launch(cfg, &base, spawn_cols, spawn_rows, config_path)?;
     if grid_all {
         // `aviary plan` opens straight into a tile-per-task grid.
@@ -221,12 +230,12 @@ fn run_tui(
         app.enter_grid();
     }
 
-    // Inbound control channel (`aviary ctl ...` / the bus).
-    let mut control = aviary::control::ControlTail::open(&base)?;
-
     loop {
-        for cmd in control.poll() {
-            app.apply(cmd);
+        for inbound in control.poll() {
+            match inbound {
+                Inbound::Command(cmd) => app.apply(cmd),
+                Inbound::Invalid(line) => app.report_invalid(line),
+            }
         }
         app.poll_states();
         sync_sizes(&mut app, terminal.size()?);
@@ -275,6 +284,12 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         return true;
     }
 
+    // A failure stays on screen until acknowledged; Esc does that and nothing else.
+    if app.alert.is_some() && key.code == KeyCode::Esc {
+        app.alert = None;
+        return false;
+    }
+
     // Any keypress dismisses a transient status (e.g. the "saved layout" toast).
     app.status = None;
 
@@ -314,9 +329,22 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         return false;
     }
 
+    // Scroll the pane in view through its history — except while driving, when
+    // every key belongs to the agent.
+    let driving = app.view == View::Grid && app.grid_drive;
+    if !driving {
+        match key.code {
+            KeyCode::PageUp => return scrolled(app, SCROLL_STEP),
+            KeyCode::PageDown => return scrolled(app, -SCROLL_STEP),
+            _ => {}
+        }
+    }
+
     match app.view {
         View::Sidebar => match key.code {
             KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => app.focus_next(),
+            KeyCode::Char('z') => app.toggle_sleep(),
+            KeyCode::Char('v') => app.check_focused(),
             KeyCode::Up | KeyCode::BackTab | KeyCode::Char('k') => app.focus_prev(),
             KeyCode::Char(' ') => app.toggle_select(),
             KeyCode::Char('a') => app.select_focused_fleet(),
@@ -360,6 +388,14 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             _ => {}
         },
     }
+    false
+}
+
+/// Rows moved per PgUp/PgDn.
+const SCROLL_STEP: isize = 10;
+
+fn scrolled(app: &mut App, rows: isize) -> bool {
+    app.scroll_view(rows);
     false
 }
 
@@ -446,6 +482,7 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
             description: Some(t.description.clone()),
             task: Some(t.task.clone()),
             repo: repo.display().to_string(),
+            check: None,
         })
         .collect();
     let fleet_desc = if work.trim().is_empty() {
@@ -459,6 +496,9 @@ fn run_plan(rest: &[String]) -> aviary::Result<()> {
             description: Some(fleet_desc),
             agents,
         }],
+        // A planned fleet has no config of its own; borrow the check from an
+        // aviary.toml sitting in this directory, if there is one.
+        check: Config::default_check(std::path::Path::new("aviary.toml")),
     };
 
     preflight(&cfg)?;
@@ -516,10 +556,10 @@ fn ctl_base() -> PathBuf {
 
 fn run_ctl(rest: &[String]) -> aviary::Result<()> {
     const USAGE: &str =
-        "usage: aviary ctl <spawn|send|broadcast|note|state|kill> [--flags]\n  \
+        "usage: aviary ctl <spawn|send|broadcast|note|state|kill|session> [--flags]\n  \
          spawn --name X [--harness claude] [--task ..] [--desc ..] [--fleet ..] [--repo ..]\n  \
          send --to X --text ..\n  broadcast (--to a,b | --all) --text ..\n  \
-         note --name X --desc ..\n  state --name X --state running|idle|done|error\n  kill --name X";
+         note --name X --desc ..\n  state --name X --state running|blocked|idle|quiet|done|error\n  kill --name X";
     let cmd = rest.first().ok_or(USAGE)?.as_str();
     let flags = parse_flags(&rest[1..]);
     let get = |k: &str| flags.get(k).cloned();
@@ -568,6 +608,17 @@ fn run_ctl(rest: &[String]) -> aviary::Result<()> {
         }
         "kill" => {
             obj.insert("name".into(), req("name")?.into());
+        }
+        // Called from the agent's SessionStart hook, which pipes its payload in.
+        "session" => {
+            let mut payload = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut payload)?;
+            let session_id = serde_json::from_str::<serde_json::Value>(&payload)
+                .ok()
+                .and_then(|v| v["session_id"].as_str().map(str::to_string))
+                .ok_or("ctl session: expected a hook payload with `session_id` on stdin")?;
+            obj.insert("name".into(), req("name")?.into());
+            obj.insert("session_id".into(), session_id.into());
         }
         other => return Err(format!("unknown ctl command '{other}'\n{USAGE}").into()),
     }
@@ -639,4 +690,81 @@ fn run_dry(cfg: &Config, secs: u64) -> aviary::Result<()> {
     }
     eprintln!("\ndry-run: killing fleet (Drop guard)…");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_app(tag: &str) -> (App, PathBuf) {
+        let base = std::env::temp_dir().join(format!("aviary-keys-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let cfg = Config { fleets: vec![], check: None };
+        (App::launch(&cfg, &base, 80, 24, None).unwrap(), base)
+    }
+
+    fn press(app: &mut App, code: KeyCode) -> bool {
+        handle_key(app, KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    #[test]
+    fn only_ctrl_q_quits() {
+        let (mut app, base) = empty_app("quit");
+
+        assert!(!press(&mut app, KeyCode::Char('q')), "plain q must stay available to agents");
+        assert!(handle_key(&mut app, KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_alert_survives_other_keys_and_is_dismissed_by_esc_alone() {
+        let (mut app, base) = empty_app("alert");
+        app.alert = Some("check failed".into());
+        app.view = View::Grid;
+
+        press(&mut app, KeyCode::Down);
+        assert!(app.alert.is_some(), "an unacknowledged failure must not vanish on a keypress");
+
+        press(&mut app, KeyCode::Esc);
+        assert!(app.alert.is_none());
+        assert!(app.view == View::Grid, "the dismissing Esc must not also leave the grid");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_status_toast_clears_on_the_next_key() {
+        let (mut app, base) = empty_app("toast");
+        app.status = Some("saved layout".into());
+
+        press(&mut app, KeyCode::Down);
+
+        assert!(app.status.is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn typing_a_group_name_goes_to_the_name_not_to_shortcuts() {
+        let (mut app, base) = empty_app("naming");
+
+        press(&mut app, KeyCode::Char('n'));
+        for c in "zvb".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+
+        assert_eq!(app.naming.as_deref(), Some("zvb"));
+        assert!(app.broadcast.is_none(), "'b' must not have opened the broadcast line");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.naming.is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn slugs_are_filesystem_safe_and_unique() {
+        let mut used = HashSet::new();
+
+        assert_eq!(unique_slug("Fix: the ../auth bug!", &mut used), "fix-the-auth-bug");
+        assert_eq!(unique_slug("fix the auth bug", &mut used), "fix-the-auth-bug-2");
+        assert_eq!(unique_slug("///", &mut used), "task");
+    }
 }

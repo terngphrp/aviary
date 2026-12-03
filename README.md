@@ -52,13 +52,40 @@ supervision** (triage / stall / tiered alerts), and **deep per-agent audit** (ch
 - **Adaptive grid** — tile the agents you select: 1 = full, 2 = split, 3 = row, 4 = 2×2,
   more = √-grid. Spatial pane navigation (arrows move geometrically).
 - **Multi-select + broadcast** — tick agents across fleets, send one command to all of them.
-- **Triage (the wedge)** — a `⚠ N need you` banner, most urgent first; tiered calm coloring
-  (error/idle pop, running stays quiet).
+- **Triage (the wedge)** — two tiers. A red `⚠ N need you` banner counts only what stays
+  broken until you act: `error`, `blocked` (stuck on a prompt only you can answer) and a
+  failed or unrunnable check. A calm `N ready` line lists agents that are simply free:
+  `idle` (turn ended, your move) and `quiet` (silent, reason unknown). Failures stay on the
+  status line, in every view, until you dismiss them with `Esc`.
+- **Check gate** — set `check = "cargo check"` (top level of `aviary.toml`, or per agent)
+  and the cockpit runs it in the agent's worktree each time a turn ends: `✓` exited 0,
+  `F` failed, `E` could not run (missing command, 120s timeout). At most 2 run at once;
+  going back to work discards the old result. `c` shows the command and its output. A
+  pass means the command exited 0 — the agent owns the files it reads, so it is evidence,
+  not proof. The command comes only from your config, never from the bus. Agents without
+  hooks (grok/kimi) are checked on demand with `v`.
+- **Sleep / wake** — `z` stops a finished-turn agent's process but keeps its row, worktree
+  and conversation; `z` again restarts it with `claude --resume`. The conversation id is
+  checkpointed to `.aviary/sleep/<name>.json` as soon as the agent reports it, so
+  relaunching the cockpit over an existing worktree also continues the conversation
+  instead of replaying the task. `aviary clean` leaves sleeping agents alone.
+- **Scrollback** — each pane keeps 2000 rows; `PgUp`/`PgDn` scroll, the pane title shows
+  `NOT LIVE` while scrolled, and typing snaps back. Full-screen programs keep no history.
+- **Cost per agent (claude)** — shown as `~$` in each row and totalled in the sidebar
+  title. It is claude's own running estimate at API prices, forwarded from its status
+  line (your own status line command still runs). On a subscription it is not a bill.
+  Blank means nothing was reported, not zero.
 - **Accurate state for claude** — each claude agent self-reports via injected lifecycle
-  hooks (`Stop`/`Notification` → "needs you", `SessionStart`/`UserPromptSubmit` → running)
+  hooks (permission/question dialog → blocked, `Stop` → idle, `SessionStart`/`UserPromptSubmit` → running)
   onto the bus, so triage is exact, not a 45s-silence guess. grok/kimi fall back to the
   silence heuristic (they expose no hooks). Process exit always yields done/error.
-- **Per-agent change log** — `git status` + `diff --stat` for each worktree, no manual `git`.
+- **Per-agent change log** — commits since the base branch, uncommitted files and a
+  `diff --stat` for each worktree, no manual `git`. Committed work stays visible.
+- **Worktree write guard (claude)** — a `PreToolUse` hook (`aviary guard`) blocks
+  Write/Edit/NotebookEdit outside the agent's worktree (temp dirs and claude's own
+  `projects`/`plans`/`todos` folders excepted; the main checkout and sibling worktrees are
+  always off limits). It is a fence against wandering, not a sandbox: shell commands are
+  not inspected, and grok/kimi have no hooks to guard.
 - **Save layout** — `w` writes the current fleets/grouping back to `aviary.toml`.
 - **`aviary plan "<work>"`** — claude decomposes the work into independent sub-tasks and
   aviary opens one pane per task.
@@ -118,7 +145,7 @@ Notes:
 
 - **Each agent needs its own auth / API key** set up (per its vendor) before aviary can drive it.
 - **Built-in launch quirks** (`harness.rs`): `claude` → task as prompt arg + `--permission-mode
-  acceptEdits`; `grok` → task as prompt arg + `--always-approve`; `kimi` → launched bare (the task
+  bypassPermissions` plus the write guard; `grok` → task as prompt arg + `--always-approve`; `kimi` → launched bare (the task
   is typed into its box); `shell` → `-i`. **Any other harness name is run bare** — aviary spawns
   that binary directly (handy for other agent CLIs; task isn't auto-passed for unknown ones yet).
 - **Apple Silicon:** if aviary is launched from an x86_64 process (e.g. a Rosetta tmux server),
@@ -177,8 +204,11 @@ Each agent gets a worktree at `./.aviary/worktrees/<name>` on branch `aviary/<na
 | `w` | save the current fleet/grouping back to `aviary.toml` |
 | `Enter` | open the grid |
 | `b` | broadcast a line to the selected agents |
-| `c` | show the focused agent's change log |
-| `Esc` | clear change log / clear selection |
+| `c` | show the focused agent's check result and change log |
+| `v` | run the focused agent's check now |
+| `z` | sleep / wake the focused agent |
+| `PgUp` / `PgDn` | scroll the pane's history |
+| `Esc` | dismiss a failure / clear change log / clear selection |
 | `Ctrl+Q` | quit |
 
 **Grid** (tiles of the selected agents) — two sub-modes:
@@ -187,7 +217,8 @@ Each agent gets a worktree at `./.aviary/worktrees/<name>` on branch `aviary/<na
 |-----|--------|
 | `↑↓←→` / `1-9` | move the active pane (spatial) |
 | `Enter` / `i` | **drive** the active pane (keys go to the agent) |
-| `Esc` | stop driving → back to navigation, or back to the sidebar |
+| `Esc` | dismiss a failure / stop driving → back to navigation, or back to the sidebar |
+| `PgUp` / `PgDn` | scroll the active pane's history (navigation mode) |
 | `b` | broadcast |
 | `Ctrl+Q` | quit |
 
@@ -220,7 +251,10 @@ opens straight into a tile-per-task grid. Navigate the panes to see each one wor
 
 ## `aviary ctl` — the control bus
 
-A running cockpit tails `./.aviary/control.jsonl` and applies commands **live**.
+A running cockpit tails `./.aviary/control.jsonl` and applies commands **live**. Only
+commands sent while it is running count — lines left by an earlier session are not replayed.
+A command that can't be carried out (unknown agent, failed spawn, bad JSON) shows as a red
+`FAIL` row in the bus panel; `aviary ctl` itself gets no reply.
 `aviary ctl` is the writer — call it from another shell, a script, or an agent:
 
 ```sh
@@ -228,7 +262,7 @@ aviary ctl spawn  --name helper --harness claude --task "..." --desc "..." [--fl
 aviary ctl send   --to alpha --text "git status"          # type a line into one agent
 aviary ctl broadcast (--to a,b | --all) --text "rebase onto main"
 aviary ctl note   --name alpha --desc "refactoring auth"  # update the pane's label
-aviary ctl state  --name alpha --state running|idle|done|error   # self-report → triage
+aviary ctl state  --name alpha --state running|blocked|idle|quiet|done|error   # self-report → triage
 aviary ctl kill   --name beta
 ```
 
@@ -274,7 +308,8 @@ Module map:
 | `harness` | per-harness launch quirks (claude/grok/kimi/shell) |
 | `worktree` | `git worktree add -B` per agent (ADR-002: pool deferred) |
 | `pty` | `PtySession`: spawn, vt100 capture, resize, activity/exit tracking, `Drop`-kill |
-| `state` | `AgentState` (Running/Idle/Finished/Error) + triage rank |
+| `state` | `AgentState` (Running/Blocked/Idle/Quiet/Finished/Error) + triage rank |
+| `guard` | `aviary guard`: PreToolUse hook fencing claude's file writes to its worktree |
 | `keys` | crossterm key → PTY byte encoding |
 | `grid` | pure grid geometry (tiling + spatial neighbour) |
 | `app` | fleet state, selection, view mode, live `ctl` apply |
@@ -297,7 +332,17 @@ Shipped through v0.4:
 - **v0.4 — accurate state** ✅: claude reports state via lifecycle **hooks → bus** (chosen
   over headless `stream-json` to keep the interactive PTY; see `docs/decisions/adr-004`).
 
+Bus limits: `ctl spawn` only accepts a name of letters/digits/`-`/`_`, one of the built-in
+harnesses, and a repo this cockpit was started with. Agents can write to the bus, so state
+and cost on it are self-reported.
+
 Still open:
+- **`check_feedback`** (typing a failed check back into the agent) — cut for now: it loops
+  by construction and needs a retry cap first.
+- **Start asleep / sleep on quit** — relaunch resumes immediately; there is no way yet to
+  bring a fleet back without waking all of it.
+- **Guard and claude's memory folder** — the write guard still allows any project under
+  claude's `projects/`, not only the agent's own.
 - **grok/kimi accurate state** — they expose no hooks, so this needs an opt-in headless
   mode (loses their live UI); deferred until needed.
 - **`trait Harness`** — deferred until a second structured channel exists to generalize from.

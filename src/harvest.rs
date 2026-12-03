@@ -98,22 +98,6 @@ fn repo_root() -> crate::Result<PathBuf> {
     Ok(root)
 }
 
-fn base_branch(root: &Path) -> String {
-    for cand in ["main", "master"] {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["rev-parse", "--verify", "--quiet", cand])
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if ok {
-            return cand.to_string();
-        }
-    }
-    "main".to_string()
-}
-
 fn commits_ahead(root: &Path, base: &str, branch: &str) -> u32 {
     if branch == base {
         return 0;
@@ -177,7 +161,7 @@ fn merge_branch(root: &Path, branch: &str) -> Result<bool, String> {
 pub fn run_harvest(args: &[String]) -> crate::Result<()> {
     let want_run = args.iter().any(|a| a == "--run");
     let root = repo_root()?;
-    let base = base_branch(&root);
+    let base = crate::worktree::base_branch(&root);
     let worktrees_dir = root.join(".aviary").join("worktrees");
 
     if !worktrees_dir.is_dir() {
