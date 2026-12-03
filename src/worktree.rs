@@ -69,3 +69,21 @@ pub fn remove(repo: &Path, dest: &Path) -> crate::Result<()> {
     }
     Ok(())
 }
+
+/// The branch agents' work is compared against and merged into: `main`, else
+/// `master`. Used by the change log, `harvest` and `clean` so they all agree.
+pub fn base_branch(repo: &Path) -> String {
+    for cand in ["main", "master"] {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["rev-parse", "--verify", "--quiet", cand])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if ok {
+            return cand.to_string();
+        }
+    }
+    "main".to_string()
+}

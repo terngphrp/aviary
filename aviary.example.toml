@@ -6,6 +6,10 @@
 # Sidebar: ↑↓/Tab focus · Space select · f select-fleet · g grid · b broadcast · Ctrl+Q quit
 # Grid:    Ctrl+O cycle pane · Ctrl+B back · keys → active agent
 
+# Optional: a command the cockpit runs in an agent's worktree each time it ends a
+# turn. Shown per agent as ✓ / F / E. An agent can override it with its own `check`.
+# check = "cargo check"
+
 [[fleets]]
 name = "frontend"
 description = "UI refactor pass"

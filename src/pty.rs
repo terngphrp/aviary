@@ -14,6 +14,9 @@ use portable_pty::{Child, CommandBuilder, MasterPty, NativePtySystem, PtySize, P
 
 /// How long we let the process group wind down after SIGTERM before SIGKILL.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(4);
+/// Rows of history each pane keeps for scrolling back (≈32 bytes per cell,
+/// so about 13 MB for a full 200-column pane).
+const SCROLLBACK_ROWS: usize = 2000;
 /// How often we poll for child exit while waiting out the grace period.
 const SHUTDOWN_POLL: Duration = Duration::from_millis(100);
 
@@ -102,7 +105,7 @@ impl PtySession {
             .take_writer()
             .map_err(|e| format!("take writer: {e}"))?;
 
-        let parser = Arc::new(RwLock::new(vt100::Parser::new(rows, cols, 0)));
+        let parser = Arc::new(RwLock::new(vt100::Parser::new(rows, cols, SCROLLBACK_ROWS)));
         let child_done = Arc::new(AtomicBool::new(false));
         let last_activity = Arc::new(Mutex::new(Instant::now()));
 
@@ -185,6 +188,26 @@ impl PtySession {
         });
         if let Ok(mut p) = self.parser.write() {
             p.screen_mut().set_size(rows, cols);
+        }
+    }
+
+    /// Scroll the view by `rows` (positive = back into history). Clamped by
+    /// the parser to what history exists; full-screen programs keep none.
+    pub fn scroll_by(&self, rows: isize) {
+        if let Ok(mut p) = self.parser.write() {
+            let now = p.screen().scrollback();
+            p.screen_mut().set_scrollback(now.saturating_add_signed(rows));
+        }
+    }
+
+    /// Rows the view is scrolled back from live output (0 = live).
+    pub fn scrolled_back(&self) -> usize {
+        self.parser.read().map(|p| p.screen().scrollback()).unwrap_or(0)
+    }
+
+    pub fn scroll_to_live(&self) {
+        if let Ok(mut p) = self.parser.write() {
+            p.screen_mut().set_scrollback(0);
         }
     }
 
